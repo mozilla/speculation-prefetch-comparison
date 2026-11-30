@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {reportScope, scopeNames, siteKey, targetVerdict} from '../report-metrics.mjs';
+import {isInconclusiveWithChromeReuse, reportScope, scopeNames, siteKey, targetVerdict} from '../report-metrics.mjs';
 
 const config = JSON.parse(await readFile(new URL('./public-evidence.json', import.meta.url), 'utf8'));
 const allowed = new Set(config.hosts);
@@ -32,10 +32,13 @@ function aggregate({meta, sitePages, targets}) {
   }
   return {
     sites: countSites(sitePages),
+    chromeReadySites: counts(row => row.chrome.outcome === 'ready'),
+    firefoxCompletedSites: counts(row => row.firefox.outcome === 'response'),
     matchedPairs: targets.length,
     gapSites: counts(confirmed),
     orbResponses: targets.filter(row => row.geckoCause?.includes('Opaque Response Blocking')).length,
     inconclusivePairs: targets.filter(row => targetVerdict(row, activation) === 'Inconclusive').length,
+    inconclusiveWithChromeReusePairs: targets.filter(isInconclusiveWithChromeReuse).length,
     expectedPairs: targets.filter(row => row.activationVerdict === 'Expected cross-site restriction').length,
     causes: [...causes].map(([name, rows]) => ({
       name, sites: countSites(rows), pairs: rows.length,

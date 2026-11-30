@@ -2,6 +2,7 @@ import {readFile, writeFile, mkdir, readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {isIP} from 'node:net';
 import {buildPublicReport} from './public-report.mjs';
+import {prefetchResponseScope} from './replay.mjs';
 
 const [id, label, runFile, discoveryFile, controlFile] = process.argv.slice(2);
 if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id ?? '') || !label || !runFile) throw Error('Usage: node crawler/publish-run.mjs RUN_ID LABEL RUN_JSON [DISCOVERY_JSON|-] [CONTROL_JSON]');
@@ -37,7 +38,9 @@ const targets=pages.flatMap(site=>site.targets.filter(t=>publicUrl(t.url)).map(t
   cause:t.activationVerdict==='Firefox navigation reuse gap'&&t.firefox.activation?.deliveryType==='cache'?'Firefox reported HTTP cache'
     :t.cause==='Firefox reuse unobserved'&&t.firefox.outcome==='sent'?'Firefox response completion unobserved at click':t.cause,geckoCause:t.geckoCause,geckoEvents:t.geckoEvents,
   clickWithoutCommit:t.clickWithoutCommit,
-  chrome:browserTarget(t.chrome),firefox:browserTarget(t.firefox),
+  chrome:browserTarget(t.chrome),firefox:{
+    ...browserTarget(t.firefox),responseScope:prefetchResponseScope(site.chrome?.url ?? site.url,t.url,t.firefox),
+  },
   run:label,chromeBuild:run.chrome.product.replace(/^Chrome\//,''),firefoxBuild:run.firefox.version+' · '+run.firefox.id,observations:[],
 })));
 const sitePages=pages.map(site=>({

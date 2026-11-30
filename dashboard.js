@@ -1,4 +1,4 @@
-import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, overviewFinding, rejectedRedirect, reportScope, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=gap-evidence';
+import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, overviewFinding, rejectedRedirect, reportScope, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=redirect-history';
 
 (async () => {
   const byId = id => document.getElementById(id);
@@ -22,9 +22,9 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   const params = new URL(location.href).searchParams;
   const requested = params.get('run');
   if (requested || params.has('site') || !['', '#coverage'].includes(location.hash)) byId('startup-overview').hidden = true;
-  const index = await readJson('runs/index.json?view=gap-evidence');
+  const index = await readJson('runs/index.json?view=redirect-history');
   const selected = index.runs.find(run => run.id === requested) ?? index.runs.find(run => run.id === index.latest);
-  const runPath = 'runs/' + selected.id + '/report.json?view=gap-evidence';
+  const runPath = 'runs/' + selected.id + '/report.json?view=redirect-history';
   const report = await readJson(runPath);
   const el = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -52,8 +52,8 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   byId('run-download').href = runPath;
   byId('run-download').hidden = false;
   const verdicts = {
-    [reuseGap]: {label:'Confirmed gap', tone:'fail', order:0, detail:'Chrome reused a prefetch. Firefox committed to the same destination without the prefetch delivery marker.'},
-    [diagnosedFailure]: {label:diagnosedFailure, tone:'fail', order:1, detail:'Chrome reported ready and Gecko diagnosed a failure tied to the matched target. The navigation evidence alone did not establish a reuse gap.'},
+    [reuseGap]: {label:'Gap: not reused', tone:'fail', order:0, detail:'Chrome reused a prefetch. Firefox committed to the same destination without the prefetch delivery marker.'},
+    [diagnosedFailure]: {label:'Gap: prefetch failed', tone:'fail', order:1, detail:'Chrome reported ready and Gecko recorded a prefetch failure on the matched target.'},
     'Firefox response failed': {label:'Firefox response failed', tone:'fail', order:0, detail:'Firefox recorded a failed prefetch response while Chrome reported ready in the pre-click baseline.'},
     'Inconclusive': {label:'Inconclusive', tone:'gap', order:2, detail:'The evidence cannot establish a comparable result. This includes missing or different navigation destinations.'},
     'Firefox request unobserved': {label:'Firefox request unobserved', tone:'gap', order:1, detail:'Chrome was ready and the Firefox request was unobserved.'},
@@ -129,15 +129,17 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   const publicBreakdown = (count, publicCount) => count > publicCount
     ? ' (' + number(publicCount) + ' public' + withheld(count, publicCount) + ')' : '';
   byId('gap-breakdown').hidden = !activation;
-  byId('gap-breakdown').textContent = quantity(aggregate.reuseGapSites, 'site') + ' with confirmed reuse gaps · '
-    + quantity(aggregate.prefetchOnlyGapSites, 'additional site') + ' with diagnosed prefetch failures'
+  byId('gap-breakdown').textContent = quantity(aggregate.reuseGapSites, 'site') + ' where Firefox did not reuse the prefetch · '
+    + quantity(aggregate.prefetchOnlyGapSites, 'additional site') + ' where Firefox prefetch failed'
     + publicBreakdown(aggregate.gapSites, publicAggregate.gapSites);
   const withheldSites = withheld(aggregate.sites, publicAggregate.sites);
   const focusedPairs = aggregate.inconclusiveWithChromeReusePairs;
+  const thinCrossOrigin = crossOrigin.pairs <= 3 || crossOrigin.pairs < aggregate.matchedPairs * .05;
   byId('finding-detail').textContent = activation
     ? quantity(focusedPairs, 'pair') + ' with Chrome reuse and inconclusive Firefox reuse'
       + publicBreakdown(focusedPairs, publicAggregate.inconclusiveWithChromeReusePairs) + '.'
-      + (crossOrigin.pairs <= 2 ? ' Same-site cross-origin coverage is thin (' + quantity(crossOrigin.pairs, 'matched pair') + ').' : '')
+      + (thinCrossOrigin ? ' Same-site cross-origin coverage is thin (' + quantity(crossOrigin.pairs, 'matched pair')
+        + (crossOrigin.redirects ? ', ' + number(crossOrigin.redirects) + ' via redirect' : '') + ').' : '')
     : 'Navigation reuse was unmeasured in this crawl.';
   byId('control').textContent = typeof meta.control === 'string' ? meta.control : meta.control
     ? 'Localhost control · same origin: Chrome ' + meta.control.same.chrome + ', Firefox ' + meta.control.same.firefox
@@ -151,7 +153,7 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   byId('comparison-note').textContent = 'A dash means no matched target in this view. The full crawl covered '
     + quantity(aggregate.sites, 'site') + withheldSites + '.';
   byId('scope-note').textContent = activation
-    ? 'Counts are matched target pairs from the full crawl. Expected restrictions caused by cross-site redirects appear under Cross-site.'
+    ? 'Counts are matched target pairs from the full crawl. A redirect that changes scope is grouped under its Firefox prefetch destination.'
     : 'Counts are all matched target pairs from the pre-click baseline.';
   byId('discovery-method').textContent = activation
     ? meta.source + ' · ' + number(meta.detectionSignals) + ' inline prefetch or rules-header signals from ' + number(meta.screened) + ' HTTP screens. ' + number(meta.screenedHttp200) + ' returned HTTP 200. This pass can miss rules inserted after page load.'
@@ -204,7 +206,7 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     const count = cause.name === 'Opaque Response Blocking' ? quantity(cause.pairs, 'response failure')
       : quantity(cause.pairs, 'affected pair');
     const item = el('li', cause.name + ' · ' + count + ' across ' + quantity(cause.sites, 'site')
-      + (activation ? ' · ' + quantity(cause.gapSites, 'gap site') + ' · ' + quantity(cause.confirmedPairs, 'confirmed reuse gap') : ''));
+      + (activation ? ' · ' + quantity(cause.gapSites, 'gap site') + ' · ' + quantity(cause.confirmedPairs, 'reuse gap') : ''));
     const bug = bugLink(cause.name);
     if (bug) item.append(document.createElement('br'), bug);
     if (causeLinks[cause.name]) {
@@ -217,10 +219,10 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   }
   if (!aggregate.causes.length) byId('cause-list').append(el('li', 'No diagnosed failures in this run.'));
   byId('cause-note').textContent = activation
-    ? 'Gap sites include confirmed reuse gaps and diagnosed prefetch failures on Chrome-ready targets.'
+    ? 'Firefox gaps count reuse gaps and diagnosed prefetch failures on Chrome-ready targets.'
     : 'The baseline records response failures on Chrome-ready targets.';
-  byId('history-note').textContent = index.runs.some(r=>r.common)
-    ? 'Repeated targets share the same Chrome revision, measurement settings and committed destination.'
+  byId('history-note').textContent = index.runs.some(run => run.comparison)
+    ? 'Each older build is compared with the latest on repeated pairs with comparable reuse or prefetch evidence.'
     : 'A like-for-like trend needs the same measured targets on two Nightly builds.';
   for (const run of [...index.runs].sort((a,b)=>(b.firefoxId??'').localeCompare(a.firefoxId??''))) {
     const item = el('li');
@@ -228,10 +230,14 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     link.href = '?run=' + encodeURIComponent(run.id) + '#coverage';
     item.append(link, el('p', 'Nightly ' + (run.firefoxId ?? run.firefox) + (run.methodology === 'activation'
       ? ' · Chrome reuse ' + quantity(run.chromeUsedSites, 'site') + ' · Firefox reuse ' + quantity(run.firefoxUsedSites, 'site')
-        + ' · ' + quantity(run.gapSites, 'gap site') + ' (' + number(run.reuseGapSites) + ' confirmed reuse · '
-        + number(run.prefetchOnlyGapSites) + ' prefetch failure only)'
+        + ' · ' + quantity(run.gapSites, 'gap site') + ' (' + number(run.reuseGapSites) + ' not reused · '
+        + number(run.prefetchOnlyGapSites) + ' prefetch failed)'
       : ' · reuse unmeasured'), 'muted'));
-    if (run.common) item.append(el('p', quantity(run.commonGaps, 'confirmed reuse gap') + ' on ' + quantity(run.common, 'repeated target pair')));
+    if (run.comparison) {
+      const {earlierGaps, latestGaps, pairs} = run.comparison;
+      item.append(el('p', number(earlierGaps) + ' → ' + quantity(latestGaps, 'Firefox gap') + ' on '
+        + quantity(pairs, 'repeated target pair') + ' · older → latest build'));
+    }
     byId('history-list').append(item);
   }
 
@@ -267,9 +273,9 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
       statsList.append(item);
     }
     card.append(el('h3', scope.name), count);
-    if (scope.name === 'Cross-site') {
+    if (scope.redirects) {
       card.append(el('p', quantity(scope.pairs - scope.redirects, 'direct pair') + ' · '
-        + quantity(scope.redirects, 'cross-site redirect'), 'muted scope-caption'));
+        + quantity(scope.redirects, 'pair') + ' via redirect', 'muted scope-caption'));
     }
     card.append(bar, statsList);
     byId('scopes').append(card);
@@ -438,7 +444,7 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     return panel;
   }
 
-  const scopeText = row => reportScope(row) === row.scope ? row.scope : row.scope + ' → cross-site redirect';
+  const scopeText = row => reportScope(row) === row.scope ? row.scope : row.scope + ' → ' + reportScope(row) + ' via redirect';
 
   function targetComparison(target, showEntry) {
     const item = el('li', null, 'pair-target');
@@ -472,6 +478,10 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
             destination.append('To ', urlLink(redirect.destination));
             cell.append(destination);
           }
+        } else if (reportScope(target) !== target.scope && measurement.responseUrl) {
+          const destination = el('p', null, 'pair-redirect');
+          destination.append('Prefetch response after redirect at ', urlLink(measurement.responseUrl));
+          cell.append(destination);
         }
         const bug = bugLink(rowCause(target));
         if (bug) cell.append(bug);

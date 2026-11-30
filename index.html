@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=gap-evidence">
-  <script type="module" src="dashboard.js?v=gap-evidence-2"></script>
+  <link rel="stylesheet" href="styles.css?v=redirect-history">
+  <script type="module" src="dashboard.js?v=redirect-history"></script>
 </head>
 <body>
   <header class="topbar">
@@ -262,7 +262,7 @@
             </div>
             <div>
               <h3>Evidence and scope</h3>
-              <p>Chrome readiness comes from CDP <code>Preload</code>. Firefox request and response observations come from WebDriver BiDi events for <code>Sec-Purpose: prefetch</code>. Navigation reuse is measured using <code>PerformanceNavigationTiming.deliveryType</code> after the load event finishes. Origin scope uses the committed source, the initial target, the scheme, and the registrable domain. Expected restrictions caused by a redirect to another site are grouped under Cross-site. Inspect shows the initial scope and the redirect.</p>
+              <p>Chrome readiness comes from CDP <code>Preload</code>. Firefox request and response observations come from WebDriver BiDi events for <code>Sec-Purpose: prefetch</code>. Navigation reuse is measured using <code>PerformanceNavigationTiming.deliveryType</code> after the load event finishes. Origin scope is relative to the committed source and uses the scheme and registrable domain. When a Firefox prefetch redirect changes scope, the scope cards use the final observed response or the rejected destination. Inspect shows the initial scope and the redirect.</p>
               <p>Run data includes browser versions, the Nightly build ID, and the effective and default values of the prefetch-related preferences. The earlier baseline measured response outcomes before navigation.</p>
             </div>
             <div>
@@ -276,7 +276,7 @@
                 </div>
               </details>
               <h3>How to read gaps</h3>
-              <p>A confirmed reuse gap requires Chrome to use its prefetch and Firefox to commit to the same destination without the prefetch delivery marker. Diagnosed prefetch failures also count toward gap sites when Chrome reported ready and Gecko tied a failure to the matched target. Gap sites are counted once. A Firefox cache result leaves the source of the cached response unverified. Different or unobserved navigations are inconclusive. A response failure can be diagnosed independently.</p>
+              <p>A reuse gap requires Chrome to use its prefetch and Firefox to commit to the same destination without the prefetch delivery marker. A prefetch failure counts when Chrome reported ready and Gecko tied a failure to the matched target. Gap sites are counted once. A Firefox cache result leaves the source of the cached response unverified. Different or unobserved navigations are inconclusive. A response failure can be diagnosed independently.</p>
               <p>Public evidence includes replayed pages whose hosts pass the adult and gambling category checks. Full crawl totals include anonymous results. Expected cross-site restrictions have a separate bucket. Consent overlays, site variation, and timing affect how many links can be matched and replayed.</p>
             </div>
             <div>

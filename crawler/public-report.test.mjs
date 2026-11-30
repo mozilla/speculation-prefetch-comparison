@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {diagnosedFailure, isGap, isInconclusiveWithChromeReuse, reuseGap, targetVerdict} from '../report-metrics.mjs';
+import {diagnosedFailure, isGap, isInconclusiveWithChromeReuse, reportScope, reuseGap, targetVerdict} from '../report-metrics.mjs';
+import {prefetchResponseScope} from './replay.mjs';
+import {compareTargets} from './run-comparison.mjs';
 import {hostnameFingerprint, publicationPolicy} from './publication-policy.mjs';
 
 test('count a diagnosed prefetch failure independently of navigation reuse', () => {
@@ -40,4 +42,44 @@ test('screen parent domains and supplemental exclusions without exposing URL par
   assert.equal(publicUrl('https://user:password@replay.example/'), undefined);
   assert.equal(publicUrl('http://127.0.0.1/'), undefined);
   assert.equal(blockedHost('notcategory.example'), false);
+});
+
+test('group the matched pair by the observed prefetch response after a redirect', () => {
+  const source = 'https://example.com/';
+  const target = 'https://example.com/article';
+  const firefox = {
+    responseUrl: 'https://www.example.com/article/',
+    timeline: [
+      {event: 'network.responseStarted', status: 301, redirect: 0},
+      {event: 'network.responseStarted', status: 200, redirect: 1},
+      {event: 'network.fetchError', redirect: 1},
+    ],
+  };
+  firefox.responseScope = prefetchResponseScope(source, target, firefox);
+  assert.equal(reportScope({scope: 'Same origin', firefox}), 'Same-site cross-origin');
+  assert.equal(prefetchResponseScope(source, target, {...firefox, timeline: []}), undefined);
+  assert.equal(reportScope({scope: 'Same origin', activationVerdict: 'Expected cross-site restriction',
+    firefox: {redirect: {scope:'Cross-site'}}}), 'Cross-site');
+});
+
+test('compare diagnosed failures against observed completion on a later build', () => {
+  const source = 'https://example.com/';
+  const target = 'https://www.example.com/article';
+  const before = {
+    site: source, chromePage: source, firefoxPage: source, url: target,
+    activationVerdict: 'Inconclusive',
+    chrome: {outcome:'ready', responseUrl:target},
+    firefox: {outcome:'failed', responseUrl:target},
+    geckoCause: 'Opaque Response Blocking',
+  };
+  const after = {
+    ...before,
+    firefox: {outcome:'response', responseUrl:target},
+    geckoCause: undefined,
+  };
+  assert.deepEqual(compareTargets([before], [before]), {pairs:1, earlierGaps:1, latestGaps:1});
+  assert.deepEqual(compareTargets([before], [after]), {pairs:1, earlierGaps:1, latestGaps:0});
+  assert.equal(compareTargets([before], [{...after, firefox: {outcome:'sent'}}]).pairs, 0);
+  assert.equal(compareTargets([before], [{...after, firefox: {outcome:'response', responseUrl:source}}]).pairs, 0);
+  assert.equal(compareTargets([{...after, activationVerdict:reuseGap}], [after]).pairs, 0);
 });

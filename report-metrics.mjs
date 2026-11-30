@@ -4,7 +4,7 @@ export const scopeNames = ['Same origin', 'Same-site cross-origin', 'Cross-site'
 
 export function reportScope(row) {
   return row.activationVerdict === 'Expected cross-site restriction' && row.firefox.redirect?.scope === 'Cross-site'
-    ? 'Cross-site' : row.scope;
+    ? 'Cross-site' : row.firefox.responseScope ?? row.scope;
 }
 
 export const reuseGap = 'Firefox navigation reuse gap';

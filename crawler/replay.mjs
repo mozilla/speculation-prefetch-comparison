@@ -20,6 +20,14 @@ export function scope(source, destination) {
   return a.protocol === b.protocol && site(a) === site(b) ? 'Same-site cross-origin' : 'Cross-site';
 }
 
+export function prefetchResponseScope(source, target, firefox) {
+  const response = firefox.timeline?.findLast(event => event.event === 'network.responseStarted');
+  const destination = clean(firefox.responseUrl);
+  if (response?.redirect > 0 && destination && destination !== target) {
+    return scope(source, destination);
+  }
+}
+
 const documentSnapshot = `JSON.stringify({
   url: location.href,
   ready: document.readyState,

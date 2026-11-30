@@ -14,9 +14,7 @@
       "firefoxUsedSites": 71,
       "gapSites": 4,
       "reuseGapSites": 2,
-      "prefetchOnlyGapSites": 2,
-      "common": 7,
-      "commonGaps": 0
+      "prefetchOnlyGapSites": 2
     },
     {
       "id": "2026-11-27-replay",
@@ -32,8 +30,11 @@
       "gapSites": 2,
       "reuseGapSites": 0,
       "prefetchOnlyGapSites": 2,
-      "common": 7,
-      "commonGaps": 0
+      "comparison": {
+        "pairs": 9,
+        "earlierGaps": 2,
+        "latestGaps": 2
+      }
     },
     {
       "id": "2026-11-26-baseline",

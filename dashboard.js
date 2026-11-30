@@ -1,4 +1,4 @@
-import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, overviewFinding, rejectedRedirect, reportScope, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs';
+import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, overviewFinding, rejectedRedirect, reportScope, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=gap-evidence';
 
 (async () => {
   const byId = id => document.getElementById(id);
@@ -15,14 +15,14 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     try { localStorage.setItem('prefetch-theme', theme); } catch {}
   });
   async function readJson(url) {
-    const response = await fetch(url, {cache: url.endsWith('/index.json') ? 'no-cache' : 'default'});
+    const response = await fetch(url, {cache: url.startsWith('runs/index.json') ? 'no-cache' : 'default'});
     if (!response.ok) throw Error('Could not load ' + url);
     return response.json();
   }
   const params = new URL(location.href).searchParams;
   const requested = params.get('run');
   if (requested || params.has('site') || !['', '#coverage'].includes(location.hash)) byId('startup-overview').hidden = true;
-  const index = await readJson('runs/index.json');
+  const index = await readJson('runs/index.json?view=gap-evidence');
   const selected = index.runs.find(run => run.id === requested) ?? index.runs.find(run => run.id === index.latest);
   const runPath = 'runs/' + selected.id + '/report.json?view=gap-evidence';
   const report = await readJson(runPath);

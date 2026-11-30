@@ -1,0 +1,22 @@
+{
+  "hosts": [
+    "9to5google.com", "9to5mac.com", "arstechnica.com", "buffer.com", "cloud.ionos.de",
+    "creativecommons.org", "css-tricks.com", "developers.cloudflare.com", "firenze.repubblica.it",
+    "ionos.de", "interia.pl", "make.wordpress.org", "palermo.repubblica.it", "purdue.edu",
+    "realize.com", "repubblica.it", "sport.interia.pl", "taboola.com", "techcrunch.com",
+    "trustedstack.com", "video.gazzetta.it", "wordpress.org", "wydarzenia.interia.pl",
+    "www.appsflyer.com", "www.businesswire.com", "www.census.gov", "www.criteo.com", "www.elegantthemes.com",
+    "www.gazzetta.it", "www.interia.pl", "www.ionos.de", "www.nasa.gov", "www.purdue.edu",
+    "www.rackspace.com", "www.repubblica.it", "www.taboola.com", "www.welt.de", "wpengine.com",
+    "www.wpbeaverbuilder.com", "www.wpbeginner.com", "www.wpengine.com", "www.wpzoom.com", "yieldmo.com"
+  ],
+  "trackedSites": [
+    { "name": "IONOS", "hosts": ["www.ionos.de", "cloud.ionos.de"] },
+    { "name": "TrustedStack", "hosts": ["trustedstack.com"] },
+    { "name": "Purdue", "hosts": ["purdue.edu"] },
+    { "name": "Repubblica", "hosts": ["www.repubblica.it"] },
+    { "name": "Gazzetta", "hosts": ["www.gazzetta.it"] },
+    { "name": "Interia", "hosts": ["www.interia.pl"] },
+    { "name": "Buffer", "hosts": ["buffer.com"] }
+  ]
+}

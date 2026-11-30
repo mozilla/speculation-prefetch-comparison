@@ -7,13 +7,13 @@ const reports=[];
 for(const item of await readdir('runs',{withFileTypes:true})) {
   if(!item.isDirectory()) continue;
   const report=JSON.parse(await readFile(join('runs',item.name,'report.json'),'utf8'));
-  const {label,startedAt,firefox,firefoxId,chrome,chromeRevision,methodology,source,preferences,dwellMs,timing}=report.meta;
+  const {label,startedAt,firefox,firefoxId,chrome,chromeRevision,methodology,source,preferences,dwellMs,timing,funnel,aggregate}=report.meta;
   const capable=report.targets.filter(row=>row.chrome.activation?.state==='used' && ['Both reused prefetch','Firefox navigation reuse gap'].includes(row.activationVerdict));
   const summary={
     id:item.name,label,startedAt,firefox,firefoxId,chrome,methodology,source,
-    chromeUsed:report.targets.filter(row=>row.chrome.activation?.state==='used').length,
-    gaps:capable.filter(row=>row.activationVerdict==='Firefox navigation reuse gap').length,
-    sameSiteGaps:capable.filter(row=>row.activationVerdict==='Firefox navigation reuse gap'&&row.scope==='Same-site cross-origin').length,
+    chromeUsedSites:funnel?.chromeUsed,
+    firefoxUsedSites:funnel?.firefoxUsed,
+    gapSites:aggregate?.gapSites,
   };
   runs.push(summary);
   if(methodology==='activation') reports.push({id:item.name,chromeRevision,firefoxId,dwellMs,timing,preferences,capable});

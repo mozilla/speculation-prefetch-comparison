@@ -1,12 +1,12 @@
 import {readFile, writeFile, mkdir, readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {isIP} from 'node:net';
+import {buildPublicReport} from './public-report.mjs';
 
 const [id, label, runFile, discoveryFile, controlFile] = process.argv.slice(2);
 if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id ?? '') || !label || !runFile) throw Error('Usage: node crawler/publish-run.mjs RUN_ID LABEL RUN_JSON [DISCOVERY_JSON|-] [CONTROL_JSON]');
 const read=async path=>JSON.parse(await readFile(path,'utf8'));
 const run=await read(runFile);
-const excludedHosts=new Set(await read(new URL('./publication-exclusions.json',import.meta.url)));
 if(run.timing!=='after-load-event') throw Error('Run must record deliveryType after the load event');
 if(!run.completedAt || !run.sites?.length || run.sites.length!==run.planned) throw Error('The paired run is incomplete');
 const discovery=discoveryFile&&discoveryFile!=='-'?await read(discoveryFile):{rows:[]};
@@ -17,7 +17,7 @@ const publicUrl=(value)=>{
   try {
     const url=new URL(value);
     if(!['http:','https:'].includes(url.protocol)||url.username||url.password||isIP(url.hostname.replace(/^\[|\]$/g,''))||
-      [...excludedHosts].some(host=>url.hostname===host||url.hostname.endsWith('.'+host))||!url.hostname.includes('.')||/\.(?:localhost|local|internal|invalid|test)$/.test(url.hostname)) return;
+      !url.hostname.includes('.')||/\.(?:localhost|local|internal|invalid|test)$/.test(url.hostname)) return;
     url.search='';
     url.hash='';
     return url.href;
@@ -75,4 +75,4 @@ const report={
   inventory,sitePages,targets,
 };
 await mkdir(join('runs',id),{recursive:true});
-await writeFile(join('runs',id,'report.json'),JSON.stringify(report)+'\n');
+await writeFile(join('runs',id,'report.json'),JSON.stringify(buildPublicReport(report))+'\n');

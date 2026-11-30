@@ -20,7 +20,7 @@
   const index = await readJson('runs/index.json');
   const requested = new URL(location.href).searchParams.get('run');
   const selected = index.runs.find(run => run.id === requested) ?? index.runs.find(run => run.id === index.latest);
-  const runPath = 'runs/' + selected.id + '/report.json';
+  const runPath = 'runs/' + selected.id + '/report.json?view=curated';
   const report = await readJson(runPath);
   const el = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -181,7 +181,7 @@
     const link = el('a', run.label);
     link.href = '?run=' + encodeURIComponent(run.id) + '#coverage';
     item.append(link, el('p', 'Nightly ' + (run.firefoxId ?? run.firefox) + (run.methodology==='activation'
-      ? ' · ' + number(run.gaps) + ' gaps · ' + number(run.chromeUsed) + ' Chrome-used targets' : ' · reuse unmeasured'), 'muted'));
+      ? ' · ' + number(run.gapSites ?? 0) + ' gaps · ' + number(run.chromeUsedSites ?? 0) + ' Chrome-reuse sites' : ' · reuse unmeasured'), 'muted'));
     if (run.common) item.append(el('p', number(run.commonGaps) + ' gaps on ' + number(run.common) + ' repeated targets'));
     byId('history-list').append(item);
   }

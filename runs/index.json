@@ -10,9 +10,9 @@
       "chrome": "158.0.8127.38",
       "methodology": "activation",
       "source": "Tranco 648JX and known seeds",
-      "chromeUsed": 76,
-      "gaps": 2,
-      "sameSiteGaps": 1,
+      "chromeUsedSites": 78,
+      "firefoxUsedSites": 71,
+      "gapSites": 2,
       "common": 7,
       "commonGaps": 0
     },
@@ -25,9 +25,9 @@
       "chrome": "158.0.8127.38",
       "methodology": "activation",
       "source": "Explicit pages",
-      "chromeUsed": 8,
-      "gaps": 0,
-      "sameSiteGaps": 0,
+      "chromeUsedSites": 8,
+      "firefoxUsedSites": 8,
+      "gapSites": 0,
       "common": 7,
       "commonGaps": 0
     },
@@ -39,9 +39,7 @@
       "chrome": "157.0.8103.79 / 158.0.8127.38",
       "methodology": "baseline",
       "source": "Hand-picked seeds",
-      "chromeUsed": 0,
-      "gaps": 0,
-      "sameSiteGaps": 0
+      "gapSites": 2
     }
   ]
 }

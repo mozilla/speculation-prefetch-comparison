@@ -1,0 +1,47 @@
+{
+  "latest": "2026-11-30-ranked",
+  "runs": [
+    {
+      "id": "2026-11-30-ranked",
+      "label": "Nov 30 · Ranked activation crawl",
+      "startedAt": "2026-11-30T18:16:40.493Z",
+      "firefox": "163.0a1",
+      "firefoxId": "20261130095155",
+      "chrome": "158.0.8127.38",
+      "methodology": "activation",
+      "source": "Tranco 648JX and known seeds",
+      "chromeUsed": 76,
+      "gaps": 2,
+      "sameSiteGaps": 1,
+      "common": 7,
+      "commonGaps": 0
+    },
+    {
+      "id": "2026-11-27-replay",
+      "label": "Nov 27 build · Targeted replay",
+      "startedAt": "2026-11-30T18:16:38.798Z",
+      "firefox": "163.0a1",
+      "firefoxId": "20261127095122",
+      "chrome": "158.0.8127.38",
+      "methodology": "activation",
+      "source": "Explicit pages",
+      "chromeUsed": 8,
+      "gaps": 0,
+      "sameSiteGaps": 0,
+      "common": 7,
+      "commonGaps": 0
+    },
+    {
+      "id": "2026-11-26-baseline",
+      "label": "Nov 26 · Pre-click baseline",
+      "startedAt": "2026-11-26T19:16:54.842Z",
+      "firefox": "163.0a1",
+      "chrome": "157.0.8103.79 / 158.0.8127.38",
+      "methodology": "baseline",
+      "source": "Hand-picked seeds",
+      "chromeUsed": 0,
+      "gaps": 0,
+      "sameSiteGaps": 0
+    }
+  ]
+}

@@ -186,3 +186,26 @@ code { overflow-wrap: anywhere; color: var(--accent); }
 @media (max-width: 400px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.run-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1.2rem; margin-block-start: .9rem; }
+.run-controls label { min-inline-size: min(100%, 20rem); }
+#load-status { margin-block-start: .75rem; color: var(--muted); }
+.coverage-metrics { grid-template-columns: repeat(7, minmax(0, 1fr)); margin-block: .8rem; }
+#coverage-blockers { margin-block-end: .8rem; color: var(--muted); }
+#coverage-blockers summary { cursor: pointer; }
+.diagnostics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.diagnostics-list { list-style: none; padding: 0; margin-block: .6rem; }
+.diagnostics-list li { padding-block: .45rem; overflow-wrap: anywhere; }
+.diagnostics-list li + li { border-block-start: 1px solid var(--line); }
+.diagnostics-grid p, .inventory-search { font-size: .875rem; }
+.inventory-search { margin: .6rem 1rem; max-inline-size: 24rem; }
+.capture { margin-block-start: .7rem; }
+.capture pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .4rem 0; }
+.pair-activation { margin-block-start: .35rem; font-weight: 650; }
+.comparison-table { min-inline-size: 940px; }
+@media (max-width: 900px) {
+  .coverage-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .diagnostics-grid { grid-template-columns: 1fr; }
+}

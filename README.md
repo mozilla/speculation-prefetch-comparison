@@ -1,0 +1,43 @@
+# Speculation Rules prefetch comparison
+
+The [dashboard](https://mozilla.github.io/speculation-prefetch-comparison/) compares Chrome and Firefox Nightly on live pages. Select a crawl run and a site to see matching targets side by side, including network outcomes and whether the subsequent navigation reported using a speculation-rules prefetch.
+
+## Run the crawler
+
+Use Node.js 22 or later, Chrome with DevTools Protocol, and Firefox Nightly with WebDriver BiDi. Use versioned browser installations for repeated measurements. Set `CHROME_BIN` and `FIREFOX_BIN` to override the macOS defaults. The browser processes use temporary profiles. The runner reads build identifiers, effective prefetch preferences, and their default values through Firefox's local browser automation connection. It sets no prefetch preferences.
+
+```sh
+npm ci --prefix crawler
+mkdir -p .work
+curl -fLsS https://tranco-list.eu/download/648JX/2500 -o .work/tranco.csv
+node crawler/discover.mjs .work/discovery.json .work/tranco.csv 648JX
+node crawler/control.mjs .work/control.json
+node crawler/crawl.mjs --discovery .work/discovery.json --output .work/replay --workers 3 --limit 200
+node crawler/publish-run.mjs RUN_ID 'Display label' .work/replay/run.json .work/discovery.json .work/control.json
+node crawler/index-runs.mjs RUN_ID
+python3 -m http.server 8765 --bind 127.0.0.1
+```
+
+[Tranco list 648JX](https://tranco-list.eu/list/648JX) and [the known seeds](crawler/seeds.txt) define the November 30 screening sample. A bounded HTTP pass looks for inline prefetch rules and the `Speculation-Rules` response header. It can miss dynamically injected rules. Known leads and apparent same-site, cross-origin cases are shortlisted first, followed by successful rule-positive pages in rank order. `--limit` bounds paired replays. The browser stage selects at most one target per entry page. It prefers same-site, cross-origin targets and checks that the URL and link label agree before sending input. Site variation and overlays can prevent equivalent navigation.
+
+Pass `--url https://example.com/` one or more times to replay a hand-picked cohort. Use `-` for the discovery file when exporting a hand-picked run. Use `--capture-raw` under `.work/` to retain protocol event envelopes and Gecko logs for matched targets locally. They can contain cookies, unrelated requests, and query strings. Public reports retain the target-scoped protocol events and Gecko reason events used to verify the verdict. The publisher omits URL query parameters, nonpublic URLs, and the unrelated explicit-content pages listed in the publication exclusions. The old November 26 baseline contains derived observations from the original prototype.
+
+[The optional HTTP Archive query](crawler/http-archive.sql) adapts the [2025 Web Almanac query](https://github.com/HTTPArchive/almanac.httparchive.org/blob/main/sql/2025/performance/speculation_rules_rank.sql) for selecting desktop candidates that already advertise prefetch. Dry-run it with your BigQuery project and `crawl_date` and `max_rank` parameters before setting a byte limit. Save a JSON result from `bq --format=json query` and pass it to `discover.mjs` in place of the Tranco CSV, with the crawl date in place of the list ID. The dated November 30 run used Tranco and live HTTP screening.
+
+## Controls
+
+The crawler waits for the top-level load event to finish before reading `deliveryType`. If it times out, navigation reuse stays unobserved.
+
+Run `node crawler/control.mjs .work/control.json` to serve equivalent same-origin and same-site cross-origin HTML targets on two localhost ports. The control records server-side `Sec-Purpose`, Firefox's BiDi response lifecycle, ORB diagnostics, and both navigation delivery markers. It checks that Chrome activates both targets and that enabled Firefox activates the same-origin target. No pref changes are needed.
+
+## Output format
+
+- `.work/replay/run.json` records a pinned Chrome revision and Nightly build ID, preference values and defaults, discovery counts, and paired entry pages. `progress.jsonl` has one indexed record per replay for monitoring. Use `node crawler/merge-retries.mjs MERGED_JSON BASE_RUN_JSON RETRY_RUN_JSON` to replace transport failures. It verifies the browser builds, preferences, and measurement settings, and correlates redirect diagnostics when local captures are available.
+- `runs/<id>/report.json` contains sanitized `meta`, `inventory`, `sitePages`, and `targets`. Each target carries its origin scope, input, rule signals, Chrome CDP state transitions, Firefox BiDi prefetch lifecycle, attributable Gecko reason events, and the measured delivery type and committed URL in each browser.
+- `runs/index.json` lists selectable runs. Its build comparison intersects comparable Chrome-used source/target pairs that reached the same destination. It requires the same Chrome revision, prefetch measurement settings, and effective prefetch switches. Aggregate results from different samples are shown separately.
+
+A Firefox reuse gap means Chrome reported `navigational-prefetch` and Firefox reported a different value for a comparable navigation. `cache` is reported separately because the delivery type alone cannot tell whether the prefetched response reached the navigation through the HTTP cache. Different destinations or missing navigation observations are inconclusive. Expected cross-site restrictions are counted separately. Firefox logs identify concrete causes when they can be tied to the selected URL.
+
+## Eligibility telemetry check
+
+The November 30 Gecko source returns from the cross-site rejection before it marks a record eligible. The eligible dry-run branch starts later. `HasMatchingPrefetchCandidate` requires the eligibility flag before the document load sets `SetPrefetchCandidateMatched(true)`. A cross-site rejection in this path therefore cannot be counted as a dry-run match. [Prefetch record initialization](https://searchfox.org/firefox-main/rev/9524b5d509db43918c44aec3edaf5b9e09fc6a04/dom/ipc/PrefetchRecordParent.cpp#97) · [Candidate matching](https://searchfox.org/firefox-main/rev/9524b5d509db43918c44aec3edaf5b9e09fc6a04/dom/ipc/WindowGlobalParent.cpp#2477) · [Document load telemetry](https://searchfox.org/firefox-main/rev/9524b5d509db43918c44aec3edaf5b9e09fc6a04/netwerk/ipc/DocumentLoadListener.cpp#629)

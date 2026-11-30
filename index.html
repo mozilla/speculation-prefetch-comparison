@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
+  <title>Speculation Rules Prefetch Comparison</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="data.js"></script>
+  <script defer src="dashboard.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="#main"><span class="brand-mark" aria-hidden="true"></span> Browser Compatibility</a>
+      <nav><a href="#comparison">Side by side</a><a href="#site-overview">All sites</a><a href="#evidence">Evidence</a><a href="#method">Method</a></nav>
+    </div>
+  </header>
+  <main id="main" class="shell">
+    <header class="hero">
+      <span class="eyebrow" id="run-date">Live-site crawl</span>
+      <h1>Speculation Rules prefetch comparison</h1>
+      <p class="deck">Chrome and Firefox Nightly on real sites</p>
+      <div id="browser-builds" class="builds"></div>
+    </header>
+
+    <dl id="metrics" class="metrics" aria-label="Crawl totals"></dl>
+    <section class="finding-main" aria-labelledby="findings-title">
+      <h2 id="findings-title">Key finding</h2>
+      <p id="finding"></p>
+      <p class="muted" id="finding-detail"></p>
+      <a class="subtle-link" href="#evidence" id="jump-gap">View confirmed failures</a>
+    </section>
+
+    <section class="section" id="comparison" aria-labelledby="side-by-side-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="side-by-side-title">Chrome and Firefox side by side</h2>
+          <p>Select a site to compare how the two browsers handled the same targets.</p>
+        </div>
+      </div>
+      <div class="pair-controls">
+        <label>Entry site<select id="pair-site"></select></label>
+        <label>Origin scope<select id="pair-scope">
+          <option value="">All scopes</option>
+          <option>Same-site cross-origin</option>
+          <option>Same origin</option>
+          <option>Cross-site</option>
+        </select></label>
+      </div>
+      <p class="result-count" id="pair-count" role="status"></p>
+      <div class="paired-report">
+        <div class="pair-columns" id="pair-browsers"></div>
+        <ol class="pair-targets" id="pair-targets" aria-label="Matched target URLs"></ol>
+        <p class="empty" id="pair-empty" hidden></p>
+      </div>
+    </section>
+
+    <section class="section" id="site-overview" aria-labelledby="comparison-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="comparison-title">Site-by-site comparison</h2>
+          <p>Counts represent distinct source and target pairs reviewed in the crawl.</p>
+        </div>
+        <button id="export-sites" type="button">Download site CSV</button>
+      </div>
+      <form class="filters comparison-filters" id="comparison-filters" role="search" aria-label="Filter site comparison">
+        <label>Entry site<input id="site-query" type="search" placeholder="e.g. ionos.de" autocomplete="off"></label>
+        <label>Origin scope<select id="site-scope">
+          <option value="">All scopes</option>
+          <option>Same-site cross-origin</option>
+          <option>Same origin</option>
+          <option>Cross-site</option>
+        </select></label>
+        <label>Result<select id="site-result">
+          <option value="">All outcomes</option>
+          <option value="gap">Confirmed Firefox gap</option>
+          <option value="unresolved">Unresolved Chrome-ready target</option>
+          <option value="ready">Chrome-ready target</option>
+          <option value="none">No Chrome-ready targets</option>
+        </select></label>
+        <label>Sort by<select id="site-sort">
+          <option value="gap">Confirmed gaps</option>
+          <option value="ready">Chrome ready</option>
+          <option value="complete">Firefox completed</option>
+          <option value="site">Site A–Z</option>
+        </select></label>
+      </form>
+      <p id="site-count" class="result-count" role="status"></p>
+      <div class="comparison-scroll" role="region" aria-label="Site comparison table" tabindex="0">
+        <table class="comparison-table" aria-labelledby="comparison-title" aria-describedby="comparison-note">
+          <colgroup span="2"></colgroup><colgroup></colgroup><colgroup span="3"></colgroup><colgroup span="2"></colgroup>
+          <thead>
+            <tr class="group-head">
+              <th colspan="2" scope="colgroup">Coverage</th>
+              <th scope="col">Chrome</th>
+              <th colspan="3" scope="colgroup">Firefox Nightly</th>
+              <th colspan="2" scope="colgroup">Chrome-ready subset</th>
+            </tr>
+            <tr>
+              <th scope="col">Site</th>
+              <th scope="col">Targets reviewed</th>
+              <th scope="col">Ready</th>
+              <th scope="col">Requests</th>
+              <th scope="col">Completed</th>
+              <th scope="col">Failed</th>
+              <th scope="col">Confirmed gaps</th>
+              <th scope="col">Unresolved</th>
+            </tr>
+          </thead>
+          <tbody id="site-rows"></tbody>
+          <tfoot id="site-totals"></tfoot>
+        </table>
+      </div>
+      <p class="table-note muted" id="comparison-note">Requests counts target pairs with an observed Firefox request. Confirmed gaps are Firefox response failures on Chrome-ready targets. Unresolved covers missing observations and inconclusive replays within that subset. Expand a site to open its side-by-side comparison, entry URLs, HTTP status and rule details.</p>
+    </section>
+
+    <section class="section" aria-labelledby="scopes-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="scopes-title">Chrome-ready targets by origin scope</h2>
+          <p>Firefox outcomes for public targets where Chrome marked the prefetch ready.</p>
+        </div>
+      </div>
+      <div id="scopes" class="scope-grid"></div>
+    </section>
+
+    <section class="section" aria-labelledby="seeds-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="seeds-title">Five same-site leads</h2>
+          <p>Coverage of the reported cross-origin prefetch examples.</p>
+        </div>
+      </div>
+      <div id="seeds" class="seeds"></div>
+    </section>
+
+    <section class="section" id="evidence" aria-labelledby="evidence-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="evidence-title">Target evidence</h2>
+          <p>Open any target to see the request outcome, rule source and trigger.</p>
+        </div>
+        <button id="export" type="button">Download CSV</button>
+      </div>
+      <form class="filters" id="filters" role="search" aria-label="Filter target evidence">
+        <label>Entry site<select id="evidence-site"><option value="">All sites</option></select></label>
+        <label>Search sites or URLs<input id="query" type="search" placeholder="e.g. ionos.de" autocomplete="off"></label>
+        <label>Origin scope<select id="scope">
+          <option value="">All scopes</option>
+          <option>Same-site cross-origin</option>
+          <option>Same origin</option>
+          <option>Cross-site</option>
+        </select></label>
+        <label>Outcome<select id="outcome">
+          <option value="">All outcomes</option>
+          <option>Firefox response failed</option>
+          <option>Firefox request unobserved</option>
+          <option>Firefox sent, completion unobserved</option>
+          <option>Both observed</option>
+          <option>Inconclusive</option>
+          <option>Chrome not ready</option>
+        </select></label>
+      </form>
+      <p id="result-count" class="result-count" role="status"></p>
+      <div id="rows" class="rows"></div>
+    </section>
+
+    <section class="section" aria-labelledby="inventory-title">
+      <h2 id="inventory-title">Screening inventory</h2>
+      <details class="inventory">
+        <summary id="inventory-label">Show screened entry pages</summary>
+        <div class="inventory-scroll">
+          <table>
+            <thead><tr><th scope="col">Entry page</th><th scope="col">Detection</th><th scope="col">HTTP scan</th><th scope="col">Chrome</th><th scope="col">Firefox</th></tr></thead>
+            <tbody id="inventory"></tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <section class="section method" id="method" aria-labelledby="method-title">
+      <h2 id="method-title">Method</h2>
+      <div class="method-grid">
+        <div>
+          <h3>Discovery and replay</h3>
+          <p>Public pages from a hand-picked seed list were screened for inline rules and the <code>Speculation-Rules</code> header. Chrome also loaded the remaining pages to catch rules added by JavaScript. The five reported pages and discovered candidates entered the paired crawl.</p>
+          <p>Fresh headless browser contexts opened each entry URL. The replay used existing page rules and candidate links. It waited for automatic prefetch or used hover and, when needed, pointer-down with release away from the target. Coverage was limited to selected candidates and the observation window. The paired-page count includes two extra entry URL variants for Interia and WP Engine. In the site comparison, www aliases share a row and other subdomains have separate rows.</p>
+        </div>
+        <div>
+          <h3>Evidence and scope</h3>
+          <p>Chrome readiness comes from CDP <code>Preload</code>. Firefox request and response observations come from WebDriver BiDi for <code>Sec-Purpose: prefetch</code>. A Firefox response can complete without a test of navigation reuse. For repeated source–target pairs with the same committed Chrome source URL, the evidence shows the strongest captured outcome and lists the other observations.</p>
+          <p>Origin scope compares the committed source page URL with the initial target using scheme and registrable domain. Redirected target responses appear in the details. Firefox ran with Speculation Rules enabled, dry-run off, and <code>same_site_only</code> on.</p>
+        </div>
+        <div>
+          <h3>How to read gaps</h3>
+          <p><strong>Firefox response failed</strong> means the Firefox request was observed and terminated in error while Chrome marked its prefetch ready. <strong>Request unobserved</strong> means a comparable replay produced no captured Firefox request during the window. <strong>Inconclusive</strong> includes site redirects and missing links that prevented an equivalent replay.</p>
+          <p>The sample is directional. Consent overlays, browser-specific content and timing can affect candidate availability. Prerender requests and ordinary navigations are outside the result set.</p>
+        </div>
+        <div>
+          <h3>Control and references</h3>
+          <p id="control"></p>
+          <ul>
+            <li><a href="https://searchfox.org/firefox-main/rev/4f6c8bb9a859667fd209b81d795a962dbf656807/modules/libpref/init/StaticPrefList.yaml#5088-5095">Firefox same-site preference</a></li>
+            <li><a href="https://bugzilla.mozilla.org/show_bug.cgi?id=2082099">Bug 2082099 · Same-site eligibility</a></li>
+            <li><a href="https://developer.chrome.com/docs/devtools/application/debugging-speculation-rules">Chrome speculative-load debugging</a></li>
+            <li><a href="https://html.spec.whatwg.org/multipage/browsers.html#sites">HTML origin and site definitions</a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="shell footer">Speculation Rules Prefetch · desktop lab crawl</footer>
+</body>
+</html>

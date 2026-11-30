@@ -1,4 +1,4 @@
-import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from './report-metrics.mjs';
+import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, overviewFinding, rejectedRedirect, reportScope, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs';
 
 (async () => {
   const byId = id => document.getElementById(id);
@@ -19,10 +19,12 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     if (!response.ok) throw Error('Could not load ' + url);
     return response.json();
   }
+  const params = new URL(location.href).searchParams;
+  const requested = params.get('run');
+  if (requested || params.has('site') || !['', '#coverage'].includes(location.hash)) byId('startup-overview').hidden = true;
   const index = await readJson('runs/index.json');
-  const requested = new URL(location.href).searchParams.get('run');
   const selected = index.runs.find(run => run.id === requested) ?? index.runs.find(run => run.id === index.latest);
-  const runPath = 'runs/' + selected.id + '/report.json?view=overview';
+  const runPath = 'runs/' + selected.id + '/report.json?view=gap-evidence';
   const report = await readJson(runPath);
   const el = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -32,8 +34,8 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
   };
   const {meta, inventory, sitePages, targets} = report;
   const activation = meta.methodology === 'activation';
-  const gapLabel = activation ? 'Firefox navigation reuse gap' : 'Firefox response failed';
-  const {aggregate, funnel} = meta;
+  const gapLabel = activation ? reuseGap : 'Firefox response failed';
+  const {aggregate, publicAggregate, funnel} = meta;
   const verdictOf = row => targetVerdict(row, activation);
   for (const run of index.runs) {
     const option = el('option', run.label);
@@ -50,9 +52,10 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
   byId('run-download').href = runPath;
   byId('run-download').hidden = false;
   const verdicts = {
-    'Firefox navigation reuse gap': {label:'Confirmed gap', tone:'fail', order:0, detail:'Chrome reused a prefetch. Firefox committed to the same destination without the prefetch delivery marker.'},
+    [reuseGap]: {label:'Confirmed gap', tone:'fail', order:0, detail:'Chrome reused a prefetch. Firefox committed to the same destination without the prefetch delivery marker.'},
+    [diagnosedFailure]: {label:diagnosedFailure, tone:'fail', order:1, detail:'Chrome reported ready and Gecko diagnosed a failure tied to the matched target. The navigation evidence alone did not establish a reuse gap.'},
     'Firefox response failed': {label:'Firefox response failed', tone:'fail', order:0, detail:'Firefox recorded a failed prefetch response while Chrome reported ready in the pre-click baseline.'},
-    'Inconclusive': {label:'Inconclusive', tone:'gap', order:1, detail:'The evidence cannot establish a comparable result. This includes missing or different navigation destinations.'},
+    'Inconclusive': {label:'Inconclusive', tone:'gap', order:2, detail:'The evidence cannot establish a comparable result. This includes missing or different navigation destinations.'},
     'Firefox request unobserved': {label:'Firefox request unobserved', tone:'gap', order:1, detail:'Chrome was ready and the Firefox request was unobserved.'},
     'Firefox sent, completion unobserved': {label:'Firefox completion unobserved', tone:'gap', order:2, detail:'Firefox sent a request and its completion was unobserved.'},
     'Both reused prefetch': {label:'Both reused', tone:'both', order:3, detail:'Both browsers reported prefetch reuse for the matched navigation.'},
@@ -69,18 +72,18 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
   const format = new Intl.NumberFormat('en');
   const number = count => format.format(count);
   const quantity = (count, singular, plural = singular + 's') => number(count) + ' ' + (count === 1 ? singular : plural);
-  const gapSitesText = (sites, pairs = sites) =>
-    quantity(sites, 'site') + ' with ' + (pairs === 1 ? 'a confirmed gap' : 'confirmed gaps');
-  const gaps = targets.filter(row => verdictOf(row) === gapLabel);
+  const gapFilter = 'gap';
+  const gapRow = row => isGap(row, activation);
+  const gaps = targets.filter(gapRow).sort((a, b) => verdicts[verdictOf(a)].order - verdicts[verdictOf(b)].order);
   const orb = targets.filter(row => row.geckoCause?.includes('Opaque Response Blocking'));
   const outcomeOption = (value, label) => {
     const option = el('option', label);
     option.value = value;
     return option;
   };
-  if (activation) byId('outcome').append(outcomeOption(inconclusiveReuse, inconclusiveReuseLabel));
+  if (activation) byId('outcome').append(outcomeOption(gapFilter, 'Firefox gaps'), outcomeOption(inconclusiveReuse, inconclusiveReuseLabel));
   for (const [key, {label, detail, tone}] of Object.entries(verdicts)) {
-    if ((activation ? key === 'Firefox response failed' : ['Firefox navigation reuse gap','Both reused prefetch',
+    if ((activation ? key === 'Firefox response failed' : [reuseGap, diagnosedFailure, 'Both reused prefetch',
       'Expected cross-site restriction','Chrome did not use prefetch'].includes(key))) continue;
     byId('outcome').append(outcomeOption(key, label));
     const item = el('div');
@@ -121,13 +124,20 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     byId('browser-builds').append(badge);
   }
   const crossOrigin = aggregate.scope.find(s => s.name === 'Same-site cross-origin');
-  byId('finding').textContent = activation
-    ? 'Chrome reused a prefetch on ' + quantity(funnel.chromeUsed, 'site') + ' and Firefox on ' + quantity(funnel.firefoxUsed, 'site')
-      + '. The crawl found ' + gapSitesText(aggregate.gapSites) + '.'
-    : 'This pre-click baseline recorded Firefox response failures at ' + quantity(aggregate.gapSites, 'site') + ' with a Chrome-ready target.';
+  byId('finding').textContent = overviewFinding(selected);
+  const withheld = (count, publicCount) => count > publicCount ? ' · ' + number(count - publicCount) + ' more not public' : '';
+  const publicBreakdown = (count, publicCount) => count > publicCount
+    ? ' (' + number(publicCount) + ' public' + withheld(count, publicCount) + ')' : '';
+  byId('gap-breakdown').hidden = !activation;
+  byId('gap-breakdown').textContent = quantity(aggregate.reuseGapSites, 'site') + ' with confirmed reuse gaps · '
+    + quantity(aggregate.prefetchOnlyGapSites, 'additional site') + ' with diagnosed prefetch failures'
+    + publicBreakdown(aggregate.gapSites, publicAggregate.gapSites);
+  const withheldSites = withheld(aggregate.sites, publicAggregate.sites);
+  const focusedPairs = aggregate.inconclusiveWithChromeReusePairs;
   byId('finding-detail').textContent = activation
-    ? quantity(aggregate.inconclusiveWithChromeReusePairs, 'target pair') + ' with Chrome reuse and inconclusive Firefox reuse. '
-      + (crossOrigin.pairs <= 2 ? 'Same-site cross-origin coverage is thin (' + quantity(crossOrigin.pairs, 'matched pair') + ').' : '')
+    ? quantity(focusedPairs, 'pair') + ' with Chrome reuse and inconclusive Firefox reuse'
+      + publicBreakdown(focusedPairs, publicAggregate.inconclusiveWithChromeReusePairs) + '.'
+      + (crossOrigin.pairs <= 2 ? ' Same-site cross-origin coverage is thin (' + quantity(crossOrigin.pairs, 'matched pair') + ').' : '')
     : 'Navigation reuse was unmeasured in this crawl.';
   byId('control').textContent = typeof meta.control === 'string' ? meta.control : meta.control
     ? 'Localhost control · same origin: Chrome ' + meta.control.same.chrome + ', Firefox ' + meta.control.same.firefox
@@ -135,9 +145,11 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
       + (meta.control.cross.geckoCause ? ' · ' + meta.control.cross.geckoCause : '') + '.'
     : 'No localhost control is recorded for this run.';
   byId('jump-gap').hidden = !gaps.length;
-  byId('jump-gap').textContent = activation ? 'Inspect confirmed gaps' : 'Inspect Firefox response failures';
+  byId('jump-gap').textContent = (activation ? 'Inspect Firefox gaps' : 'Inspect Firefox response failures') +
+    withheld(aggregate.gapPairs, publicAggregate.gapPairs);
   byId('jump-inconclusive').hidden = !targets.some(isInconclusiveWithChromeReuse);
-  byId('comparison-note').textContent = 'Sites with multiple matched targets show the distinct recorded outcomes. A dash means no matched target in this view.';
+  byId('comparison-note').textContent = 'A dash means no matched target in this view. The full crawl covered '
+    + quantity(aggregate.sites, 'site') + withheldSites + '.';
   byId('scope-note').textContent = activation
     ? 'Counts are matched target pairs from the full crawl. Expected restrictions caused by cross-site redirects appear under Cross-site.'
     : 'Counts are all matched target pairs from the pre-click baseline.';
@@ -156,13 +168,13 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     [activation ? 'Chrome reuse · sites' : 'Chrome ready · sites',
       activation ? funnel.chromeUsed : aggregate.chromeReadySites, 'chrome-metric'],
     ['Firefox reuse · sites', funnel?.firefoxUsed, 'firefox-metric'],
-    [activation ? 'Confirmed gap · sites' : 'Firefox response failed · sites', aggregate.gapSites, 'fail'],
+    [activation ? 'Firefox gaps · sites' : 'Firefox response failed · sites', aggregate.gapSites, 'fail'],
   ]);
   byId('crawl-units').textContent = [
     meta.screened ? quantity(meta.screened, 'entry URL') + ' screened' : '',
     quantity(meta.paired, 'entry URL') + ' replayed',
-    quantity(aggregate.matchedPairs, 'matched target pair'),
-    quantity(meta.publicSites, 'site') + ' with public evidence',
+    quantity(aggregate.matchedPairs, 'matched target pair') + publicBreakdown(aggregate.matchedPairs, publicAggregate.matchedPairs),
+    quantity(meta.publicSites, 'site') + ' with public evidence' + withheldSites,
   ].filter(Boolean).join(' · ');
   byId('coverage-note').textContent = 'Each stage counts distinct entry-site hosts with www and bare hostnames combined. A site may have several entry URLs or matched target pairs.';
   addMetrics('coverage-stages', [
@@ -171,28 +183,41 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     ['Firefox completed', aggregate.firefoxCompletedSites, 'firefox-metric'],
     ['Chrome reuse', funnel?.chromeUsed, 'chrome-metric'], ['Firefox reuse', funnel?.firefoxUsed, 'firefox-metric'],
   ]);
-  const rowCause = row => row.geckoCause?.includes('Opaque Response Blocking') ? 'Opaque Response Blocking' : row.cause;
+  const rowCause = row => diagnosedPrefetchCause(row) ?? row.cause;
+  const causeBugs = {
+    'Opaque Response Blocking': 2099401,
+    'Firefox redirect rejected by referrer policy check': 2099400,
+    'Gecko prefetch limit': 2093286,
+  };
+  function bugLink(cause) {
+    const id = causeBugs[cause];
+    if (!id) return;
+    const link = el('a', 'Bug ' + id);
+    link.href = 'https://bugzilla.mozilla.org/show_bug.cgi?id=' + id;
+    return link;
+  }
   const causeLinks = {
     'Opaque Response Blocking':['Local control reproducible from the crawler','https://github.com/mozilla/speculation-prefetch-comparison#controls'],
     'Firefox redirect rejected by referrer policy check':['Gecko redirect check','https://searchfox.org/firefox-main/rev/9524b5d509db43918c44aec3edaf5b9e09fc6a04/dom/ipc/PrefetchRecordParent.cpp#575'],
-    'Gecko prefetch limit':['Bug 2093286','https://bugzilla.mozilla.org/show_bug.cgi?id=2093286'],
   };
   for (const cause of aggregate.causes) {
     const count = cause.name === 'Opaque Response Blocking' ? quantity(cause.pairs, 'response failure')
       : quantity(cause.pairs, 'affected pair');
     const item = el('li', cause.name + ' · ' + count + ' across ' + quantity(cause.sites, 'site')
-      + (activation ? ' · ' + gapSitesText(cause.confirmedSites, cause.confirmedPairs) : ''));
+      + (activation ? ' · ' + quantity(cause.gapSites, 'gap site') + ' · ' + quantity(cause.confirmedPairs, 'confirmed reuse gap') : ''));
+    const bug = bugLink(cause.name);
+    if (bug) item.append(document.createElement('br'), bug);
     if (causeLinks[cause.name]) {
       const [label,url] = causeLinks[cause.name];
       const link = el('a', label);
       link.href = url;
-      item.append(document.createElement('br'), link);
+      item.append(bug ? ' · ' : document.createElement('br'), link);
     }
     byId('cause-list').append(item);
   }
   if (!aggregate.causes.length) byId('cause-list').append(el('li', 'No diagnosed failures in this run.'));
   byId('cause-note').textContent = activation
-    ? 'A response failure can be observed when the navigation comparison is inconclusive.'
+    ? 'Gap sites include confirmed reuse gaps and diagnosed prefetch failures on Chrome-ready targets.'
     : 'The baseline records response failures on Chrome-ready targets.';
   byId('history-note').textContent = index.runs.some(r=>r.common)
     ? 'Repeated targets share the same Chrome revision, measurement settings and committed destination.'
@@ -203,9 +228,10 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     link.href = '?run=' + encodeURIComponent(run.id) + '#coverage';
     item.append(link, el('p', 'Nightly ' + (run.firefoxId ?? run.firefox) + (run.methodology === 'activation'
       ? ' · Chrome reuse ' + quantity(run.chromeUsedSites, 'site') + ' · Firefox reuse ' + quantity(run.firefoxUsedSites, 'site')
-        + ' · ' + gapSitesText(run.gapSites)
+        + ' · ' + quantity(run.gapSites, 'gap site') + ' (' + number(run.reuseGapSites) + ' confirmed reuse · '
+        + number(run.prefetchOnlyGapSites) + ' prefetch failure only)'
       : ' · reuse unmeasured'), 'muted'));
-    if (run.common) item.append(el('p', quantity(run.commonGaps, 'confirmed gap') + ' on ' + quantity(run.common, 'repeated target pair')));
+    if (run.common) item.append(el('p', quantity(run.commonGaps, 'confirmed reuse gap') + ' on ' + quantity(run.common, 'repeated target pair')));
     byId('history-list').append(item);
   }
 
@@ -215,17 +241,22 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     return node;
   };
 
-  const scopeVerdicts = activation ? ['Both reused prefetch', gapLabel, 'Expected cross-site restriction',
+  const scopeVerdicts = activation ? ['Both reused prefetch', gapLabel, diagnosedFailure, 'Expected cross-site restriction',
     'Inconclusive', 'Chrome did not use prefetch'] : ['Both observed', gapLabel, 'Firefox request unobserved',
     'Firefox sent, completion unobserved', 'Inconclusive', 'Chrome not ready'];
   for (const scope of aggregate.scope) {
     const card = el('article', null, 'scope-card');
     const count = el('p', number(scope.pairs) + ' ', 'scope-count');
     count.append(el('span', scope.pairs === 1 ? 'matched target pair' : 'matched target pairs'));
+    const publicPairs = publicAggregate.scope.find(group => group.name === scope.name).pairs;
+    if (publicPairs < scope.pairs) {
+      count.append(el('small', number(publicPairs) + ' public' + withheld(scope.pairs, publicPairs), 'scope-public muted'));
+    }
     const bar = svg('svg', {class:'bar', viewBox:'0 0 100 10', preserveAspectRatio:'none', 'aria-hidden':'true'});
     const statsList = el('ul', null, 'scope-stats');
     let left = 0;
     for (const key of scopeVerdicts) {
+      if (key === diagnosedFailure && !(scope.verdicts[key] ?? 0)) continue;
       const {label, tone} = verdicts[key];
       const n = scope.verdicts[key] ?? 0;
       const size = scope.pairs ? n / scope.pairs * 100 : 0;
@@ -298,7 +329,10 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
         const navigation = browser.activation;
         field(fields, label + ' navigation', [navigationText(browser), navigation?.deliveryType ?? '', navigation?.url ?? ''].filter(Boolean).join(' · '));
       }
-      if (row.cause) field(fields, 'Cause', row.cause);
+      if (rowCause(row)) field(fields, 'Cause', rowCause(row));
+      const bug = bugLink(rowCause(row));
+      if (bug) field(fields, 'Bugzilla', bug);
+      if (verdictOf(row) === diagnosedFailure) field(fields, 'Navigation verdict', verdicts[row.activationVerdict].label);
       const redirect = row.firefox.redirect;
       if (redirect) {
         field(fields, 'Firefox prefetch redirect', ['HTTP ' + redirect.status,redirect.destination,redirect.scope,redirect.referrerPolicy].filter(Boolean).join(' · '));
@@ -374,23 +408,14 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     byId('evidence-site').append(option);
   }
 
-  const metricKeys = ['ready', 'chromeUsed', 'requests', 'complete', 'failed', 'firefoxUsed', 'gap'];
-  function countTargets(rows) {
-    return rows.reduce((values, target) => {
-      const chromeReady = target.chrome.outcome === 'ready';
-      const firefoxComplete = target.firefox.outcome === 'response';
-      const firefoxFailed = target.firefox.outcome === 'failed';
-      const confirmedGap = verdictOf(target) === gapLabel;
-      const chromeUsed = target.chrome.activation?.state === 'used';
-      values.ready += Number(chromeReady);
-      values.chromeUsed += Number(chromeUsed);
-      values.firefoxUsed += Number(target.firefox.activation?.state === 'used');
-      values.requests += Number(firefoxComplete || firefoxFailed || target.firefox.outcome === 'sent');
-      values.complete += Number(firefoxComplete);
-      values.failed += Number(firefoxFailed);
-      values.gap += Number(confirmedGap);
-      return values;
-    }, Object.fromEntries(metricKeys.map(key => [key, 0])));
+  function pairMetrics(rows, browser) {
+    const measurements = rows.map(row => row[browser]);
+    const completed = measurements.filter(result => ['ready','response'].includes(result.outcome)).length;
+    const failed = rows.filter(row => ['failure','failed'].includes(row[browser].outcome) ||
+      (browser === 'firefox' && rejectedRedirect(row))).length;
+    const reused = activation ? measurements.filter(result => result.activation?.state === 'used').length : null;
+    return [['Completed', completed], ['Failed', failed], ['Reused', reused]].map(([label, count]) =>
+      [label, rows.length ? count : null]);
   }
 
   function browserPanel(browser, name, build, pages, values) {
@@ -436,7 +461,21 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
       cell.append(state, el('p', metadata.join(' · '), 'muted'));
       if (activation) cell.append(el('p', navigationText(measurement),'pair-activation'));
       if (measurement.detail && tone === 'fail') cell.append(el('code', measurement.detail));
-      if (browser === 'firefox' && target.geckoCause) cell.append(el('p', target.geckoCause, 'muted'));
+      if (browser === 'firefox') {
+        if (target.geckoCause) cell.append(el('p', target.geckoCause, 'muted pair-diagnostic'));
+        const redirect = measurement.redirect;
+        if (redirect) {
+          cell.append(el('p', (rejectedRedirect(target) ? 'Redirect rejected · ' : 'Redirect · ') +
+            [redirect.reason, redirect.scope].filter(Boolean).join(' · '), 'muted pair-diagnostic'));
+          if (redirect.destination) {
+            const destination = el('p', null, 'pair-redirect');
+            destination.append('To ', urlLink(redirect.destination));
+            cell.append(destination);
+          }
+        }
+        const bug = bugLink(rowCause(target));
+        if (bug) cell.append(bug);
+      }
       columns.append(cell);
     }
     item.append(heading, columns);
@@ -461,8 +500,7 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     const scope = byId('pair-scope').value;
     const rows = site.targets.filter(target => !scope || reportScope(target) === scope)
       .sort((a, b) => verdicts[verdictOf(a)].order - verdicts[verdictOf(b)].order);
-    const values = countTargets(rows);
-    const leading = rows.find(row => verdictOf(row) === gapLabel);
+    const leading = rows.find(gapRow);
     const cause = leading && rowCause(leading);
     const source = geckoSources[cause];
     const rank = site.pages.find(page => page.rank)?.rank;
@@ -478,18 +516,14 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     ].filter(Boolean).join(' · ');
     byId('inspected-source').hidden = !source;
     if (source) byId('inspected-source').href = source;
-    const chromeFailed = rows.filter(target => target.chrome.outcome === 'failure').length;
-    const measured = metrics => rows.length ? metrics : metrics.map(([label]) => [label, null]);
     byId('pair-browsers').replaceChildren(
-      browserPanel('chrome', 'Chrome', meta.chrome, site.pages, measured([
-        ['Ready', values.ready], ['Failed', chromeFailed], activation ? ['Used', values.chromeUsed] : ['No terminal result', rows.length - values.ready - chromeFailed],
-      ])),
-      browserPanel('firefox', 'Firefox Nightly', [meta.firefox, meta.firefoxId].filter(Boolean).join(' · '), site.pages, measured([
-        ['Requested', values.requests], ['Completed', values.complete], activation ? ['Used',values.firefoxUsed] : ['Failed', values.failed],
-      ])),
+      browserPanel('chrome', 'Chrome', meta.chrome, site.pages, pairMetrics(rows, 'chrome')),
+      browserPanel('firefox', 'Firefox Nightly', [meta.firefox, meta.firefoxId].filter(Boolean).join(' · '),
+        site.pages, pairMetrics(rows, 'firefox')),
     );
     const count = quantity(rows.length, 'target pair');
-    const gap = values.gap ? ' · ' + quantity(values.gap, verdicts[gapLabel].label.toLowerCase()) : '';
+    const gapCount = rows.filter(gapRow).length;
+    const gap = gapCount ? ' · ' + quantity(gapCount, activation ? 'Firefox gap' : 'Firefox response failure') : '';
     byId('pair-count').textContent = count + gap;
     byId('pair-targets').replaceChildren(...rows.map(target => targetComparison(target, site.pages.length > 1)));
     const empty = byId('pair-empty');
@@ -526,7 +560,6 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
       const link = el('a', null, 'site-entry');
       link.href = reportUrl(site.key, 'comparison');
       link.dataset.site = site.key;
-      if (site.key === inspectedSite) link.setAttribute('aria-current', 'true');
       const verdict = leadingVerdict(rows, result);
       const name = el('strong', site.label, 'site-name');
       const context = el('span', verdict?.label ?? noTarget, 'site-status ' + (verdict?.tone ?? ''));
@@ -537,11 +570,13 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     }
     byId('browse-sites').replaceChildren(...(entries.length ? entries : [el('li', 'No matching sites.', 'empty')]));
     byId('browse-count').textContent = number(entries.length) + ' / ' + number(sites.size);
+    updateBrowseSelection();
   }
 
   function updateBrowseSelection() {
+    const globalEvidence = location.hash === '#evidence' && !new URL(location.href).searchParams.has('site');
     for (const link of byId('browse-sites').querySelectorAll('a')) {
-      if (link.dataset.site === inspectedSite) link.setAttribute('aria-current', 'true');
+      if (!globalEvidence && link.dataset.site === inspectedSite) link.setAttribute('aria-current', 'true');
       else link.removeAttribute('aria-current');
     }
   }
@@ -557,6 +592,7 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     byId('report-content').classList.toggle('browse-on-mobile', browse);
     for (const section of document.querySelectorAll('[data-view]')) section.hidden = section.dataset.view !== view;
     if (hash === 'evidence' && !siteRequested) byId('comparison').hidden = true;
+    updateBrowseSelection();
     for (const link of document.querySelectorAll('[data-view-link]')) {
       if (link.dataset.viewLink === view && (!browse || !mobile.matches)) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
@@ -615,8 +651,8 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
   function matchesSiteResult(rows, result) {
     if (result === 'unavailable') return !rows.length;
     if (!result) return true;
-    const key = result === 'gap' ? gapLabel : 'Inconclusive';
-    return rows.some(result === inconclusiveReuse ? isInconclusiveWithChromeReuse : row => verdictOf(row) === key);
+    if (result === gapFilter) return rows.some(gapRow);
+    return rows.some(result === inconclusiveReuse ? isInconclusiveWithChromeReuse : row => verdictOf(row) === 'Inconclusive');
   }
 
   function leadingVerdict(rows, result) {
@@ -701,7 +737,10 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     const site = sites.get(siteKey(target.site));
     const item = el('li');
     if (!site) continue;
-    item.append(inspectLink(site), ' · ' + (rowCause(target) ?? verdicts[gapLabel].label));
+    const cause = rowCause(target);
+    item.append(inspectLink(site), ' · ', el('span', displayVerdict(target), 'verdict fail'), cause ? ' · ' + cause : '');
+    const bug = bugLink(cause);
+    if (bug) item.append(' · ', bug);
     byId('finding-sites').append(item);
   }
   byId('finding-sites').hidden = !byId('finding-sites').children.length;
@@ -736,15 +775,21 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
     const entrySite = byId('evidence-site').value;
     const scope = byId('scope').value;
     const outcome = byId('outcome').value;
-    displayed = sorted.filter(row => (!entrySite || siteKey(row.site) === entrySite) && (!scope || reportScope(row) === scope) && (!outcome || (outcome === inconclusiveReuse ? isInconclusiveWithChromeReuse(row) : verdictOf(row) === outcome)) &&
-      (!query || evidenceSearch.get(row).includes(query)));
+    const matchOutcome = outcome === gapFilter ? gapRow : outcome === inconclusiveReuse ? isInconclusiveWithChromeReuse
+      : row => !outcome || verdictOf(row) === outcome;
+    displayed = sorted.filter(row => (!entrySite || siteKey(row.site) === entrySite) &&
+      (!scope || reportScope(row) === scope) && matchOutcome(row) && (!query || evidenceSearch.get(row).includes(query)));
     byId('rows').replaceChildren(...(displayed.length ? displayed.map(evidenceRow) : [el('p', 'No matching targets.', 'empty')]));
-    byId('result-count').textContent = number(displayed.length) + ' of ' + quantity(targets.length, 'public target pair');
+    const count = totals => totals.scope.filter(group => !scope || group.name === scope).reduce((sum, group) =>
+      sum + (outcome === gapFilter ? group.gapPairs : outcome === inconclusiveReuse ? group.inconclusiveWithChromeReusePairs
+        : outcome ? group.verdicts[outcome] ?? 0 : group.pairs), 0);
+    const unpublished = !entrySite && !query ? withheld(count(aggregate), count(publicAggregate)) : '';
+    byId('result-count').textContent = quantity(displayed.length, 'public target pair') + unpublished;
     byId('export').disabled = displayed.length === 0;
   }
   byId('filters').addEventListener('input', render);
   byId('filters').addEventListener('submit', event => event.preventDefault());
-  for (const [id, outcome] of [['jump-gap', gapLabel], ['jump-inconclusive', inconclusiveReuse]]) {
+  for (const [id, outcome] of [['jump-gap', activation ? gapFilter : gapLabel], ['jump-inconclusive', inconclusiveReuse]]) {
     const url = new URL(location.href);
     url.searchParams.delete('site');
     url.searchParams.set('outcome', outcome);
@@ -794,10 +839,12 @@ import {isInconclusiveWithChromeReuse, reportScope, siteKey, targetVerdict} from
   setInspection(inspectedSite);
   showEvidenceFromUrl();
   renderSites();
-  byId('load-status').hidden = true;
+  byId('startup-overview').hidden = true;
   byId('report-content').hidden = false;
   showView();
 })().catch(error => {
   console.error(error);
-  document.getElementById('load-status').textContent = 'The crawl report could not be loaded.';
+  const status = document.getElementById('load-status');
+  status.textContent = 'The interactive crawl report could not be loaded.';
+  status.hidden = false;
 });

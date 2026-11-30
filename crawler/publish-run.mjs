@@ -75,4 +75,4 @@ const report={
   inventory,sitePages,targets,
 };
 await mkdir(join('runs',id),{recursive:true});
-await writeFile(join('runs',id,'report.json'),JSON.stringify(buildPublicReport(report))+'\n');
+await writeFile(join('runs',id,'report.json'),JSON.stringify(await buildPublicReport(report))+'\n');

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=overview">
-  <script type="module" src="dashboard.js?v=overview"></script>
+  <link rel="stylesheet" href="styles.css?v=gap-evidence">
+  <script type="module" src="dashboard.js?v=gap-evidence"></script>
 </head>
 <body>
   <header class="topbar">
@@ -27,7 +27,13 @@
     </div>
   </header>
   <main id="main">
-    <p id="load-status" role="status">Loading crawl report…</p>
+    <section id="startup-overview" class="workspace report-only" aria-label="Latest crawl summary">
+      <div>
+        <h1>Chrome vs. Firefox prefetch</h1>
+        <div class="finding-main"><p class="finding-text">Chrome reused a prefetch on 78 sites and Firefox on 71 sites. The crawl found Firefox gaps at 4 sites.</p></div>
+      </div>
+    </section>
+    <p id="load-status" role="status" hidden></p>
     <noscript><p>Enable JavaScript to open the comparison report.</p></noscript>
     <div id="report-content" class="workspace" hidden>
       <aside id="sites" class="site-list" aria-labelledby="sites-title">
@@ -45,7 +51,7 @@
               </select></label>
               <label>Outcome<select id="browse-result">
                 <option value="">All outcomes</option>
-                <option value="gap">Confirmed gap</option>
+                <option value="gap">Firefox gaps</option>
                 <option value="inconclusive">Inconclusive</option>
                 <option value="inconclusive-reuse">Inconclusive · Chrome reused</option>
                 <option value="unavailable">No matched target</option>
@@ -65,11 +71,12 @@
         <section class="section" id="coverage" data-view="coverage" aria-labelledby="overview-title">
           <h1 id="overview-title">Chrome vs. Firefox prefetch</h1>
           <section class="finding-main" aria-label="Key finding">
-            <p id="finding"></p>
+            <p id="finding" class="finding-text"></p>
+            <p id="gap-breakdown" class="muted"></p>
             <ul id="finding-sites" class="finding-sites" hidden></ul>
             <p class="muted" id="finding-detail"></p>
             <div class="finding-links">
-              <a class="subtle-link" href="#evidence" id="jump-gap">Inspect confirmed gaps</a>
+              <a class="subtle-link" href="#evidence" id="jump-gap">Inspect Firefox gaps</a>
               <a class="subtle-link" href="#evidence" id="jump-inconclusive">Inspect inconclusive targets where Chrome reused</a>
             </div>
           </section>
@@ -109,7 +116,7 @@
                 <h2 id="side-by-side-title">Browser comparison</h2>
                 <button class="info-button" type="button" popovertarget="comparison-info" aria-label="How to read browser comparison">i</button>
                 <div id="comparison-info" class="info-popover" popover>
-                  <p><strong>Ready</strong> means Chrome observed a completed prefetch. <strong>Used</strong> counts navigations reporting <code>navigational-prefetch</code> after load. The denominator is the selected site's matched targets in this scope.</p>
+                  <p><strong>Completed</strong> counts Chrome Ready or a completed Firefox response. <strong>Failed</strong> counts a recorded prefetch failure or a diagnosed redirect rejection. <strong>Reused</strong> counts navigations reporting <code>navigational-prefetch</code> after load. The denominator is the selected site's matched targets in this scope.</p>
                 </div>
               </div>
               <label class="inline-control">Origin scope<select id="pair-scope">
@@ -146,7 +153,7 @@
             </select></label>
             <label>Result<select id="site-result">
               <option value="">All outcomes</option>
-              <option value="gap">Confirmed gap</option>
+              <option value="gap">Firefox gaps</option>
               <option value="inconclusive">Inconclusive</option>
               <option value="inconclusive-reuse">Inconclusive · Chrome reused</option>
               <option value="unavailable">No matched target</option>
@@ -269,8 +276,8 @@
                 </div>
               </details>
               <h3>How to read gaps</h3>
-              <p>A reuse gap requires Chrome to use its prefetch and Firefox to commit to the same destination without the prefetch delivery marker. A Firefox cache result leaves the source of the cached response unverified. Different or unobserved navigations are inconclusive. A response failure can be diagnosed independently.</p>
-              <p>Expected cross-site restrictions have a separate bucket. Consent overlays, site variation, and timing affect how many links can be matched and replayed.</p>
+              <p>A confirmed reuse gap requires Chrome to use its prefetch and Firefox to commit to the same destination without the prefetch delivery marker. Diagnosed prefetch failures also count toward gap sites when Chrome reported ready and Gecko tied a failure to the matched target. Gap sites are counted once. A Firefox cache result leaves the source of the cached response unverified. Different or unobserved navigations are inconclusive. A response failure can be diagnosed independently.</p>
+              <p>Public evidence includes replayed pages whose hosts pass the adult and gambling category checks. Full crawl totals include anonymous results. Expected cross-site restrictions have a separate bucket. Consent overlays, site variation, and timing affect how many links can be matched and replayed.</p>
             </div>
             <div>
               <h3>Control and references</h3>
@@ -281,6 +288,7 @@
                 <li><a href="https://developer.chrome.com/docs/devtools/application/debugging-speculation-rules">Chrome speculative-load debugging</a></li>
                 <li><a href="https://html.spec.whatwg.org/multipage/browsers.html#sites">HTML origin and site definitions</a></li>
                 <li><a href="https://github.com/mozilla/speculation-prefetch-comparison#run-the-crawler">Crawler and output format</a></li>
+                <li><a href="https://github.com/hagezi/dns-blocklists#overview">Adult and gambling category lists</a></li>
               </ul>
             </div>
           </div>

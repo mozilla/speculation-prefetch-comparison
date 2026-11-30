@@ -295,17 +295,18 @@ summary { cursor: pointer; }
 .metrics dd { font-size: 1.35rem; letter-spacing: -.02em; line-height: 1.18; }
 .coverage-metrics { grid-template-columns: repeat(7, minmax(0, 1fr)); margin-block: .45rem .6rem; }
 .finding-main { margin-block: .55rem .65rem; padding: .85rem 1rem; }
-#finding { font-weight: 640; font-size: clamp(.98rem, 2vw, 1.15rem); }
+.finding-text { font-weight: 640; font-size: clamp(.98rem, 2vw, 1.15rem); }
 .finding-sites { display: flex; flex-wrap: wrap; column-gap: 1.15rem; row-gap: .18rem; margin: .36rem 0; padding: 0; list-style-type: none; }
 .finding-sites a { font-family: var(--mono); font-size: .82rem; }
 .finding-links { display: flex; flex-wrap: wrap; gap: .2rem 1rem; margin-block-start: .35rem; font-size: .8rem; }
-#finding-detail, #crawl-units, #coverage-note, #cause-note, #history-note { font-size: .79rem; color: var(--muted); }
+#finding-detail, #gap-breakdown, #crawl-units, #coverage-note, #cause-note, #history-note { font-size: .79rem; color: var(--muted); }
 #crawl-units { margin-block-end: .8rem; }
 .verdict-legend dl { display: grid; gap: .38rem; padding: 0 .65rem .6rem; font-size: .8rem; }
 .verdict-legend dl > div { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr; gap: .4rem; }
 .verdict-legend dt { font-weight: 650; color: var(--status-color, var(--text)); }
 .verdict-legend dd { margin: 0; }
-.scope-caption { font-size: .75rem; }
+.scope-caption, .scope-public { font-size: .75rem; }
+.scope-public { display: block; font-weight: 500; }
 #scopes .scope-card { display: grid; grid-template-rows: auto auto 1.35rem auto 1fr; }
 #scopes .bar { grid-row: 4; }
 #scopes .scope-stats { grid-row: 5; align-content: start; }
@@ -404,3 +405,6 @@ thead th, td { color: var(--muted); }
   *, *::before, *::after { transition: none !important; }
   button:not(:disabled):active, .glass:active { transform: none; }
 }
+
+.pair-diagnostic { margin-block-start: .25rem; }
+.pair-redirect { font-size: .76rem; }

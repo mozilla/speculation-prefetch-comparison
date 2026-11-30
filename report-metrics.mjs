@@ -7,11 +7,43 @@ export function reportScope(row) {
     ? 'Cross-site' : row.scope;
 }
 
-export function isInconclusiveWithChromeReuse(row) {
-  return row.activationVerdict === 'Inconclusive' &&
-    row.chrome.activation?.state === 'used' && row.firefox.activation?.state !== 'used';
+export const reuseGap = 'Firefox navigation reuse gap';
+export const diagnosedFailure = 'Firefox prefetch failed (known cause)';
+
+export const rejectedRedirect = row => row.geckoEvents?.some(event => event.event === 'Speculative redirect rejected');
+
+export function diagnosedPrefetchCause(row) {
+  if (row.firefox.outcome === 'failed' && row.geckoCause?.includes('Opaque Response Blocking')) {
+    return 'Opaque Response Blocking';
+  }
+  const redirect = row.firefox.redirect;
+  if (redirect?.reason && redirect.scope && redirect.scope !== 'Cross-site' && rejectedRedirect(row)) {
+    return 'Firefox redirect rejected by ' + redirect.reason.toLowerCase();
+  }
 }
 
 export function targetVerdict(row, activation) {
-  return activation ? row.activationVerdict : row.verdict;
+  if (!activation) return row.verdict;
+  if ([reuseGap, 'Expected cross-site restriction', 'Both reused prefetch'].includes(row.activationVerdict)) {
+    return row.activationVerdict;
+  }
+  return row.chrome.outcome === 'ready' && diagnosedPrefetchCause(row) ? diagnosedFailure : row.activationVerdict;
+}
+
+export function isGap(row, activation) {
+  const verdict = targetVerdict(row, activation);
+  return activation ? verdict === reuseGap || verdict === diagnosedFailure : verdict === 'Firefox response failed';
+}
+
+export function isInconclusiveWithChromeReuse(row) {
+  return targetVerdict(row, true) === 'Inconclusive' &&
+    row.chrome.activation?.state === 'used' && row.firefox.activation?.state !== 'used';
+}
+
+export function overviewFinding({methodology, chromeUsedSites, firefoxUsedSites, gapSites}) {
+  const siteCount = count => new Intl.NumberFormat('en').format(count) + (count === 1 ? ' site' : ' sites');
+  return methodology === 'activation'
+    ? 'Chrome reused a prefetch on ' + siteCount(chromeUsedSites) + ' and Firefox on ' + siteCount(firefoxUsedSites)
+      + '. The crawl found Firefox gaps at ' + siteCount(gapSites) + '.'
+    : 'This pre-click baseline recorded Firefox response failures at ' + siteCount(gapSites) + ' with a Chrome-ready target.';
 }

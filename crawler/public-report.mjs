@@ -1,32 +1,21 @@
 import {readFile} from 'node:fs/promises';
-import {isInconclusiveWithChromeReuse, reportScope, scopeNames, siteKey, targetVerdict} from '../report-metrics.mjs';
+import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, reuseGap, reportScope, scopeNames, siteKey, targetVerdict} from '../report-metrics.mjs';
+
+import {loadPublicationPolicy} from './publication-policy.mjs';
 
 const config = JSON.parse(await readFile(new URL('./public-evidence.json', import.meta.url), 'utf8'));
-const allowed = new Set(config.hosts);
-
-export function allowPublicUrl(value) {
-  if (!value) return;
-  try {
-    const url = new URL(value);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || !allowed.has(url.hostname)) return;
-    url.search = '';
-    url.hash = '';
-    return url.href;
-  } catch {
-    return;
-  }
-}
-
 function aggregate({meta, sitePages, targets}) {
   const activation = meta.methodology === 'activation';
   const countSites = rows => new Set(rows.map(row => siteKey(row.site ?? row.url))).size;
   const counts = predicate => countSites(targets.filter(predicate));
-  const confirmed = row => targetVerdict(row, activation) === (activation ? 'Firefox navigation reuse gap' : 'Firefox response failed');
+  const gap = row => isGap(row, activation);
+  const confirmed = row => activation && row.activationVerdict === reuseGap;
+  const confirmedSites = new Set(targets.filter(confirmed).map(row => siteKey(row.site)));
   const causes = new Map();
   for (const row of targets) {
     const orb = row.geckoCause?.includes('Opaque Response Blocking');
-    if (!orb && !confirmed(row)) continue;
-    const cause = orb ? 'Opaque Response Blocking' : row.cause ?? 'Cause unverified';
+    if (!orb && !gap(row)) continue;
+    const cause = orb ? 'Opaque Response Blocking' : diagnosedPrefetchCause(row) ?? row.cause ?? 'Cause unverified';
     if (!causes.has(cause)) causes.set(cause, []);
     causes.get(cause).push(row);
   }
@@ -35,14 +24,18 @@ function aggregate({meta, sitePages, targets}) {
     chromeReadySites: counts(row => row.chrome.outcome === 'ready'),
     firefoxCompletedSites: counts(row => row.firefox.outcome === 'response'),
     matchedPairs: targets.length,
-    gapSites: counts(confirmed),
+    gapSites: counts(gap),
+    gapPairs: targets.filter(gap).length,
+    reuseGapSites: confirmedSites.size,
+    prefetchOnlyGapSites: counts(row => targetVerdict(row, activation) === diagnosedFailure && !confirmedSites.has(siteKey(row.site))),
     orbResponses: targets.filter(row => row.geckoCause?.includes('Opaque Response Blocking')).length,
     inconclusivePairs: targets.filter(row => targetVerdict(row, activation) === 'Inconclusive').length,
     inconclusiveWithChromeReusePairs: targets.filter(isInconclusiveWithChromeReuse).length,
     expectedPairs: targets.filter(row => row.activationVerdict === 'Expected cross-site restriction').length,
     causes: [...causes].map(([name, rows]) => ({
       name, sites: countSites(rows), pairs: rows.length,
-      confirmedSites: countSites(rows.filter(confirmed)), confirmedPairs: rows.filter(confirmed).length,
+      gapSites: countSites(rows.filter(gap)),
+      confirmedPairs: rows.filter(confirmed).length,
     })),
     scope: scopeNames.map(name => {
       const rows = targets.filter(row => reportScope(row) === name);
@@ -51,37 +44,49 @@ function aggregate({meta, sitePages, targets}) {
         const verdict = targetVerdict(row, activation);
         verdicts[verdict] = (verdicts[verdict] ?? 0) + 1;
       }
-      return {name, pairs: rows.length, redirects: rows.filter(row => row.scope !== name).length, verdicts};
+      return {
+        name, pairs: rows.length, redirects: rows.filter(row => row.scope !== name).length, verdicts,
+        gapPairs: rows.filter(gap).length,
+        inconclusiveWithChromeReusePairs: rows.filter(isInconclusiveWithChromeReuse).length,
+      };
     }),
   };
 }
 
-function redact(value) {
-  if (Array.isArray(value)) return value.map(redact);
+function redact(value, policy) {
+  if (Array.isArray(value)) return value.map(child => redact(child, policy));
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, redact(child)]));
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [redact(key, policy) ?? '[key withheld]', redact(child, policy)]));
   }
   if (typeof value === 'string') {
-    if (/^https?:\/\/[^\s]+$/i.test(value)) return allowPublicUrl(value);
-    return value.replace(/https?:\/\/[^\s"<>]+/gi, url => allowPublicUrl(url) ?? '[URL withheld]');
+    if (/^https?:\/\/[^\s]+$/i.test(value)) return policy.publicUrl(value);
+    return value.replace(/https?:\/\/[^\s"<>]+|(?:[\p{L}\d-]+\.)+[\p{L}\d-]+/giu, token =>
+      /^https?:/i.test(token) ? policy.publicUrl(token) ?? '[URL withheld]'
+        : policy.blockedHost(token) ? '[host withheld]' : token);
   }
   return value;
 }
 
-export function buildPublicReport(report) {
+export async function buildPublicReport(report) {
+  const policy = await loadPublicationPolicy(config.excludedHostFingerprints);
+  const {publicUrl} = policy;
   const {meta, sitePages, targets, inventory} = report;
-  const publicPages = sitePages.filter(row => allowPublicUrl(row.url));
-  const publicTargets = targets.filter(row => allowPublicUrl(row.site) && allowPublicUrl(row.url));
+  const publicPages = sitePages.filter(row => publicUrl(row.url) &&
+    [row.chrome?.url, row.firefox?.url].every(url => !url || publicUrl(url)));
+  const entryUrls = new Set(publicPages.map(row => publicUrl(row.url)));
+  const publicTargets = targets.filter(row => entryUrls.has(publicUrl(row.site)) && publicUrl(row.url));
   return redact({
     meta: {
       ...meta,
       aggregate: aggregate(report),
+      publicAggregate: aggregate({meta, sitePages:publicPages, targets:publicTargets}),
+      publicationCategories: policy.categories,
       publicEntries: publicPages.length,
       publicSites: new Set(publicPages.map(row => siteKey(row.url))).size,
     },
     trackedSites: config.trackedSites,
     sitePages: publicPages,
     targets: publicTargets,
-    inventory: inventory.filter(row => allowPublicUrl(row.url)),
-  });
+    inventory: inventory.filter(row => entryUrls.has(publicUrl(row.url))),
+  }, policy);
 }

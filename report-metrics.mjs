@@ -35,6 +35,18 @@ export function isGap(row, activation) {
   return activation ? verdict === reuseGap || verdict === diagnosedFailure : verdict === 'Firefox response failed';
 }
 
+export function reuseDifference(row) {
+  const chrome = row.chrome.activation;
+  const firefox = row.firefox.activation;
+  if (!chrome?.url || chrome.url !== firefox?.url) return;
+  if (row.activationVerdict === reuseGap && chrome.state === 'used' && firefox.state === 'ordinary') {
+    return 'chrome';
+  }
+  if (row.activationVerdict === 'Chrome did not use prefetch' && firefox.state === 'used' && chrome.state === 'ordinary') {
+    return 'firefox';
+  }
+}
+
 export function isInconclusiveWithChromeReuse(row) {
   return targetVerdict(row, true) === 'Inconclusive' &&
     row.chrome.activation?.state === 'used' && row.firefox.activation?.state !== 'used';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {diagnosedFailure, isGap, isInconclusiveWithChromeReuse, reportScope, reuseGap, targetVerdict} from '../report-metrics.mjs';
+import {diagnosedFailure, isGap, isInconclusiveWithChromeReuse, reportScope, reuseDifference, reuseGap, targetVerdict} from '../report-metrics.mjs';
 import {prefetchResponseScope} from './replay.mjs';
 import {compareTargets} from './run-comparison.mjs';
 import {hostnameFingerprint, publicationPolicy} from './publication-policy.mjs';
@@ -82,4 +82,20 @@ test('compare diagnosed failures against observed completion on a later build', 
   assert.equal(compareTargets([before], [{...after, firefox: {outcome:'sent'}}]).pairs, 0);
   assert.equal(compareTargets([before], [{...after, firefox: {outcome:'response', responseUrl:source}}]).pairs, 0);
   assert.equal(compareTargets([{...after, activationVerdict:reuseGap}], [after]).pairs, 0);
+});
+
+test('find reuse differences in both directions on comparable navigations', () => {
+  const url = 'https://example.com/article';
+  const used = {activation:{state:'used',url}};
+  const ordinary = {activation:{state:'ordinary',url}};
+  const chromeOnly = {chrome:used, firefox:ordinary, activationVerdict:reuseGap};
+  const firefoxOnly = {chrome:ordinary, firefox:used, activationVerdict:'Chrome did not use prefetch'};
+
+  assert.equal(reuseDifference(chromeOnly), 'chrome');
+  assert.equal(reuseDifference(firefoxOnly), 'firefox');
+  assert.equal(reuseDifference({...firefoxOnly, activationVerdict:'Inconclusive'}), undefined);
+  assert.equal(reuseDifference({...firefoxOnly, activationVerdict:'Expected cross-site restriction'}), undefined);
+  assert.equal(reuseDifference({...firefoxOnly, chrome:{activation:{state:'unobserved'}}}), undefined);
+  assert.equal(reuseDifference({...firefoxOnly, chrome:{activation:{state:'ordinary',url:'https://example.com/'}}}), undefined);
+  assert.equal(reuseDifference({...firefoxOnly, chrome:used}), undefined);
 });

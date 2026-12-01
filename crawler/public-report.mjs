@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, reuseGap, reportScope, scopeNames, siteKey, targetVerdict} from '../report-metrics.mjs';
+import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, reuseGap, reportScope, reuseDifference, scopeNames, siteKey, targetVerdict} from '../report-metrics.mjs';
 
 import {loadPublicationPolicy} from './publication-policy.mjs';
 
@@ -12,7 +12,10 @@ function aggregate({meta, sitePages, targets}) {
   const confirmed = row => activation && row.activationVerdict === reuseGap;
   const confirmedSites = new Set(targets.filter(confirmed).map(row => siteKey(row.site)));
   const causes = new Map();
+  const reuseDifferences = {chrome:0, firefox:0};
   for (const row of targets) {
+    const direction = activation && reuseDifference(row);
+    if (direction) reuseDifferences[direction]++;
     const orb = row.geckoCause?.includes('Opaque Response Blocking');
     if (!orb && !gap(row)) continue;
     const cause = orb ? 'Opaque Response Blocking' : diagnosedPrefetchCause(row) ?? row.cause ?? 'Cause unverified';
@@ -26,6 +29,7 @@ function aggregate({meta, sitePages, targets}) {
     matchedPairs: targets.length,
     gapSites: counts(gap),
     gapPairs: targets.filter(gap).length,
+    reuseDifferences,
     reuseGapSites: confirmedSites.size,
     prefetchOnlyGapSites: counts(row => targetVerdict(row, activation) === diagnosedFailure && !confirmedSites.has(siteKey(row.site))),
     orbResponses: targets.filter(row => row.geckoCause?.includes('Opaque Response Blocking')).length,

@@ -1,4 +1,4 @@
-import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, overviewFinding, rejectedRedirect, reportScope, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=early-reuse';
+import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, overviewFinding, rejectedRedirect, reportScope, reuseDifference, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=reuse-differences';
 
 (async () => {
   const byId = id => document.getElementById(id);
@@ -22,9 +22,9 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   const params = new URL(location.href).searchParams;
   const requested = params.get('run');
   if (requested || params.has('site') || !['', '#coverage'].includes(location.hash)) byId('startup-overview').hidden = true;
-  const index = await readJson('runs/index.json?view=early-reuse');
+  const index = await readJson('runs/index.json?view=reuse-differences');
   const selected = index.runs.find(run => run.id === requested) ?? index.runs.find(run => run.id === index.latest);
-  const runPath = 'runs/' + selected.id + '/report.json?view=early-reuse';
+  const runPath = 'runs/' + selected.id + '/report.json?view=reuse-differences';
   const report = await readJson(runPath);
   const el = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -600,7 +600,7 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   function showView() {
     const hash = location.hash.slice(1);
     const siteRequested = new URL(location.href).searchParams.has('site');
-    const view = {coverage:'coverage', 'site-overview':'sites', method:'method'}[hash] ??
+    const view = {coverage:'coverage', differences:'differences', 'site-overview':'sites', method:'method'}[hash] ??
       (['comparison', 'evidence', 'sites'].includes(hash) || siteRequested ? 'inspect' : 'coverage');
     const browse = hash === 'sites';
     byId('report-content').classList.toggle('report-only', view !== 'inspect');
@@ -687,6 +687,40 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
       openSite(site.key, scope, 'comparison');
     });
     return link;
+  }
+
+  function renderDifferences() {
+    if (!activation) {
+      byId('differences-method').textContent = 'This run measured prefetch responses before navigation.';
+      return;
+    }
+    byId('differences-results').hidden = false;
+    for (const [browser, other] of [['chrome', 'firefox'], ['firefox', 'chrome']]) {
+      const matches = targets.filter(row => reuseDifference(row) === browser);
+      const total = aggregate.reuseDifferences?.[browser] ?? matches.length;
+      const list = byId(browser + '-only-rows');
+      const empty = byId(browser + '-only-empty');
+      byId(browser + '-only-count').textContent = quantity(matches.length, 'public target pair')
+        + withheld(total, matches.length);
+      list.hidden = matches.length === 0;
+      empty.hidden = matches.length > 0;
+      const name = browser === 'chrome' ? 'Chrome' : 'Firefox';
+      empty.textContent = total ? 'Site-level evidence is withheld for these pairs.' : 'No ' + name + '-only reuse observed.';
+      for (const row of matches) {
+        const site = sites.get(siteKey(row.site));
+        const item = el('li');
+        item.append(inspectLink(site, trim(row.site), reportScope(row)), el('p', trim(row[browser].activation.url), 'row-target'),
+          el('p', reportScope(row) + ' · ' + navigationText(row[other]), 'muted'));
+        const cause = rowCause(row);
+        if (cause) {
+          const detail = el('p', cause, 'muted');
+          const bug = bugLink(cause);
+          if (bug) detail.append(' · ', bug);
+          item.append(detail);
+        }
+        list.append(item);
+      }
+    }
   }
 
   function uniqueText(values) {
@@ -854,6 +888,7 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   setInspection(inspectedSite);
   showEvidenceFromUrl();
   renderSites();
+  renderDifferences();
   byId('startup-overview').hidden = true;
   byId('report-content').hidden = false;
   showView();

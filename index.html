@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=reuse-observations">
-  <script type="module" src="dashboard.js?v=reuse-observations"></script>
+  <link rel="stylesheet" href="styles.css?v=publication-audit">
+  <script type="module" src="dashboard.js?v=publication-audit"></script>
 </head>
 <body>
   <header class="topbar">
@@ -298,7 +298,7 @@
               </details>
               <h3>How to read gaps</h3>
               <p>A reuse gap requires Chrome to use its prefetch and Firefox to commit to the same destination without the prefetch delivery marker. A prefetch failure counts when Chrome reported ready and Gecko tied a failure to the matched target. Gap sites are counted once. A Firefox cache result leaves the source of the cached response unverified. Different or unobserved navigations are inconclusive. A response failure can be diagnosed independently.</p>
-              <p>Public evidence includes replayed pages whose hosts pass the adult and gambling category checks. Full crawl totals include anonymous results. Expected cross-site restrictions have a separate bucket. Consent overlays, site variation, and timing affect how many links can be matched and replayed.</p>
+              <p>Public evidence uses HaGeZi and OISD to screen out adult sites. HaGeZi also supplies the gambling category. Full crawl totals include anonymous results. Expected cross-site restrictions have a separate bucket. Consent overlays, site variation, and timing affect how many links can be matched and replayed.</p>
             </div>
             <div>
               <h3>Control and references</h3>
@@ -309,7 +309,8 @@
                 <li><a href="https://developer.chrome.com/docs/devtools/application/debugging-speculation-rules">Chrome speculative-load debugging</a></li>
                 <li><a href="https://html.spec.whatwg.org/multipage/browsers.html#sites">HTML origin and site definitions</a></li>
                 <li><a href="https://github.com/mozilla/speculation-prefetch-comparison#run-the-crawler">Crawler and output format</a></li>
-                <li><a href="https://github.com/hagezi/dns-blocklists#overview">Adult and gambling category lists</a></li>
+                <li><a href="https://github.com/hagezi/dns-blocklists#overview">HaGeZi category lists</a></li>
+                <li><a href="https://oisd.nl/setup/ublockorigin">OISD NSFW list</a></li>
               </ul>
             </div>
           </div>

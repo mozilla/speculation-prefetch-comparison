@@ -39,16 +39,30 @@ export function publicationPolicy(domains, fingerprints = []) {
 export async function loadPublicationPolicy(fingerprints) {
   const domains = new Set();
   const categories = [];
+  const directory = join('.work', 'publication-categories');
+  function addCategory(source, category, version, expected, entries) {
+    if (!version || entries.length !== expected || entries.length === 0) {
+      throw Error('Incomplete publication category list: ' + source + ' ' + category);
+    }
+    for (const entry of entries) domains.add(entry);
+    categories.push({source, category, version});
+  }
+
   for (const category of ['nsfw', 'gambling']) {
-    const input = await readFile(join('.work', 'publication-categories', category + '.txt'), 'utf8');
+    const input = await readFile(join(directory, category + '.txt'), 'utf8');
     const version = input.match(/^# Version: (\S+)/m)?.[1];
     const expected = Number(input.match(/^# Number of entries: (\d+)/m)?.[1]);
     const entries = input.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
-    if (!version || entries.length !== expected || entries.length === 0) {
-      throw Error('Incomplete publication category list: ' + category);
-    }
-    for (const entry of entries) domains.add(entry);
-    categories.push({source:'HaGeZi', category, version});
+    addCategory('HaGeZi', category, version, expected, entries);
   }
+
+  const oisd = await readFile(join(directory, 'oisd-nsfw.txt'), 'utf8');
+  const version = oisd.match(/^! Version: (\S+)/m)?.[1];
+  const expected = Number(oisd.match(/^! Entries: (\d+)/m)?.[1]);
+  const entries = oisd.split(/\r?\n/).flatMap(line => {
+    const match = line.match(/^\|\|([^/^]+)\^$/);
+    return match ? [match[1]] : [];
+  });
+  addCategory('OISD', 'nsfw', version, expected, entries);
   return {...publicationPolicy(domains, fingerprints), categories};
 }

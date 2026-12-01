@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=reuse-differences">
-  <script type="module" src="dashboard.js?v=reuse-differences"></script>
+  <link rel="stylesheet" href="styles.css?v=reuse-observations">
+  <script type="module" src="dashboard.js?v=reuse-observations"></script>
 </head>
 <body>
   <header class="topbar">
@@ -140,21 +140,17 @@
           <div class="section-heading">
             <div>
               <h1 id="differences-title">Prefetch reuse differences</h1>
-              <p id="differences-method">Each pair reached the same destination. Only one browser reported prefetch reuse.</p>
+              <p id="differences-method">Site counts show where reuse was observed in just one browser. Confirmed pairs require both browsers to reach the same destination and provide a navigation result.</p>
             </div>
           </div>
           <div class="diagnostics-grid" id="differences-results" hidden>
             <section class="scope-card" aria-labelledby="chrome-only-title">
-              <h2 class="difference-heading chrome-metric" id="chrome-only-title">Chrome-only reuse</h2>
-              <p class="muted" id="chrome-only-count"></p>
-              <ul class="diagnostics-list" id="chrome-only-rows" hidden></ul>
-              <p class="muted difference-empty" id="chrome-only-empty" hidden></p>
+              <h2 class="difference-heading chrome-metric" id="chrome-only-title">Chrome</h2>
+              <div id="chrome-differences"></div>
             </section>
             <section class="scope-card" aria-labelledby="firefox-only-title">
-              <h2 class="difference-heading firefox-metric" id="firefox-only-title">Firefox-only reuse</h2>
-              <p class="muted" id="firefox-only-count"></p>
-              <ul class="diagnostics-list" id="firefox-only-rows" hidden></ul>
-              <p class="muted difference-empty" id="firefox-only-empty" hidden></p>
+              <h2 class="difference-heading firefox-metric" id="firefox-only-title">Firefox</h2>
+              <div id="firefox-differences"></div>
             </section>
           </div>
         </section>

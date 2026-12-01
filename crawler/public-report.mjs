@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, reuseGap, reportScope, reuseDifference, scopeNames, siteKey, targetVerdict} from '../report-metrics.mjs';
+import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, reuseGap, reportScope, reuseDifference, scopeNames, singleBrowserReuseBySite, siteKey, targetVerdict} from '../report-metrics.mjs';
 
 import {loadPublicationPolicy} from './publication-policy.mjs';
 
@@ -30,6 +30,10 @@ function aggregate({meta, sitePages, targets}) {
     gapSites: counts(gap),
     gapPairs: targets.filter(gap).length,
     reuseDifferences,
+    singleBrowserReuseSites: {
+      chrome: counts(row => row.siteReuseObservation?.browser === 'chrome'),
+      firefox: counts(row => row.siteReuseObservation?.browser === 'firefox'),
+    },
     reuseGapSites: confirmedSites.size,
     prefetchOnlyGapSites: counts(row => targetVerdict(row, activation) === diagnosedFailure && !confirmedSites.has(siteKey(row.site))),
     orbResponses: targets.filter(row => row.geckoCause?.includes('Opaque Response Blocking')).length,
@@ -74,7 +78,13 @@ function redact(value, policy) {
 export async function buildPublicReport(report) {
   const policy = await loadPublicationPolicy(config.excludedHostFingerprints);
   const {publicUrl} = policy;
-  const {meta, sitePages, targets, inventory} = report;
+  const {meta, sitePages, inventory} = report;
+  const siteReuse = meta.methodology === 'activation' ? singleBrowserReuseBySite(report.targets) : new Map();
+  const targets = report.targets.map(row => {
+    const browser = siteReuse.get(siteKey(row.site));
+    if (!browser || row[browser].activation?.state !== 'used') return row;
+    return {...row, siteReuseObservation:{browser, otherNavigation:otherNavigationOutcome(row, browser)}};
+  });
   const publicPages = sitePages.filter(row => publicUrl(row.url) &&
     [row.chrome?.url, row.firefox?.url].every(url => !url || publicUrl(url)));
   const entryUrls = new Set(publicPages.map(row => publicUrl(row.url)));
@@ -82,7 +92,7 @@ export async function buildPublicReport(report) {
   return redact({
     meta: {
       ...meta,
-      aggregate: aggregate(report),
+      aggregate: aggregate({meta, sitePages, targets}),
       publicAggregate: aggregate({meta, sitePages:publicPages, targets:publicTargets}),
       publicationCategories: policy.categories,
       publicEntries: publicPages.length,

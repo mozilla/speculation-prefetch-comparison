@@ -1,4 +1,4 @@
-import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, overviewFinding, rejectedRedirect, reportScope, reuseDifference, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=reuse-differences';
+import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, overviewFinding, rejectedRedirect, reportScope, reuseDifference, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=reuse-observations';
 
 (async () => {
   const byId = id => document.getElementById(id);
@@ -22,9 +22,9 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   const params = new URL(location.href).searchParams;
   const requested = params.get('run');
   if (requested || params.has('site') || !['', '#coverage'].includes(location.hash)) byId('startup-overview').hidden = true;
-  const index = await readJson('runs/index.json?view=reuse-differences');
+  const index = await readJson('runs/index.json?view=reuse-observations');
   const selected = index.runs.find(run => run.id === requested) ?? index.runs.find(run => run.id === index.latest);
-  const runPath = 'runs/' + selected.id + '/report.json?view=reuse-differences';
+  const runPath = 'runs/' + selected.id + '/report.json?view=reuse-observations';
   const report = await readJson(runPath);
   const el = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -689,37 +689,89 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     return link;
   }
 
+  const otherNavigationLabels = {
+    'unobserved': 'Navigation unobserved',
+    'different-url': 'Reached a different URL',
+    'confirmed-no-reuse': 'Confirmed no prefetch reuse',
+    'inconclusive': 'Navigation observed · comparison inconclusive',
+  };
+
+  function differenceEvidence(row, browser, other, otherLabel, reason) {
+    const item = el('div', null, 'difference-evidence');
+    item.append(el('p', trim(row[browser].activation.url ?? row.url) + ' · ' + scopeText(row), 'row-target'));
+    const status = otherLabel + ' · ' + otherNavigationLabels[reason];
+    item.append(el('p', status, 'difference-status'));
+    if (reason === 'different-url') {
+      const destination = row[other].activation?.url;
+      item.append(el('p', destination ? trim(destination) : 'Destination withheld', 'row-target'));
+    }
+    if (reason === 'confirmed-no-reuse' && row[other].activation?.deliveryType === 'cache') {
+      item.append(el('p', 'HTTP cache reported', 'muted'));
+    }
+    const cause = rowCause(row);
+    if (cause && cause !== 'Navigation or entry page mismatch') {
+      const detail = el('p', cause, 'muted');
+      const bug = bugLink(cause);
+      if (bug) detail.append(' · ', bug);
+      item.append(detail);
+    }
+    return item;
+  }
+
+  function addDifferenceGroup(parent, title, count, total, unit, rows, emptyText) {
+    const group = el('section', null, 'difference-group');
+    const countText = quantity(total, unit) + (total > count
+      ? ' (' + number(count) + ' public' + withheld(total, count) + ')' : '');
+    group.append(el('h3', title), el('p', countText, 'muted'));
+    if (count) {
+      const list = el('ul', null, 'diagnostics-list');
+      list.append(...rows);
+      group.append(list);
+    } else {
+      group.append(el('p', total ? 'Site-level evidence is withheld.' : emptyText, 'muted difference-empty'));
+    }
+    parent.append(group);
+  }
+
   function renderDifferences() {
     if (!activation) {
       byId('differences-method').textContent = 'This run measured prefetch responses before navigation.';
       return;
     }
     byId('differences-results').hidden = false;
-    for (const [browser, other] of [['chrome', 'firefox'], ['firefox', 'chrome']]) {
+    for (const [browser, name, other, otherName] of [
+      ['chrome', 'Chrome', 'firefox', 'Firefox'], ['firefox', 'Firefox', 'chrome', 'Chrome'],
+    ]) {
+      const parent = byId(browser + '-differences');
       const matches = targets.filter(row => reuseDifference(row) === browser);
-      const total = aggregate.reuseDifferences?.[browser] ?? matches.length;
-      const list = byId(browser + '-only-rows');
-      const empty = byId(browser + '-only-empty');
-      byId(browser + '-only-count').textContent = quantity(matches.length, 'public target pair')
-        + withheld(total, matches.length);
-      list.hidden = matches.length === 0;
-      empty.hidden = matches.length > 0;
-      const name = browser === 'chrome' ? 'Chrome' : 'Firefox';
-      empty.textContent = total ? 'Site-level evidence is withheld for these pairs.' : 'No ' + name + '-only reuse observed.';
-      for (const row of matches) {
+      const confirmedItems = matches.map(row => {
         const site = sites.get(siteKey(row.site));
         const item = el('li');
-        item.append(inspectLink(site, trim(row.site), reportScope(row)), el('p', trim(row[browser].activation.url), 'row-target'),
-          el('p', reportScope(row) + ' · ' + navigationText(row[other]), 'muted'));
-        const cause = rowCause(row);
-        if (cause) {
-          const detail = el('p', cause, 'muted');
-          const bug = bugLink(cause);
-          if (bug) detail.append(' · ', bug);
-          item.append(detail);
-        }
-        list.append(item);
+        item.append(inspectLink(site, trim(row.site), reportScope(row)),
+          differenceEvidence(row, browser, other, otherName, otherNavigationOutcome(row, browser)));
+        return item;
+      });
+      addDifferenceGroup(parent, 'Confirmed ' + name + '-only reuse', matches.length,
+        aggregate.reuseDifferences?.[browser] ?? matches.length, 'target pair', confirmedItems, 'No confirmed pairs in this run.');
+
+      const observed = new Map();
+      for (const row of targets) {
+        if (row.siteReuseObservation?.browser !== browser) continue;
+        const key = siteKey(row.site);
+        if (!observed.has(key)) observed.set(key, []);
+        observed.get(key).push(row);
       }
+      const observedItems = [...observed].map(([key, rows]) => {
+        const site = sites.get(key);
+        const item = el('li');
+        item.append(inspectLink(site));
+        for (const row of rows) {
+          item.append(differenceEvidence(row, browser, other, otherName, row.siteReuseObservation.otherNavigation));
+        }
+        return item;
+      });
+      addDifferenceGroup(parent, 'Reuse observed only on ' + name, observed.size,
+        aggregate.singleBrowserReuseSites?.[browser] ?? observed.size, 'site', observedItems, 'No one-sided site observations.');
     }
   }
 

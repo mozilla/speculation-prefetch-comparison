@@ -353,6 +353,11 @@ thead th, td { color: var(--muted); }
 .inventory-search { margin: .35rem .6rem; max-inline-size: 20rem; }
 
 .difference-heading { color: var(--status-color); }
+.difference-group { margin-block-start: .7rem; }
+.difference-group + .difference-group { border-block-start: 1px solid var(--line); padding-block-start: .65rem; }
+.difference-evidence { margin-block-start: .25rem; }
+.difference-evidence + .difference-evidence { margin-block-start: .5rem; }
+.difference-status { font-weight: 600; }
 .difference-empty { margin-block-start: .6rem; }
 
 @media (max-width: 1050px) {

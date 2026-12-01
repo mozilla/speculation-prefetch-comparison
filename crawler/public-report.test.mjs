@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {diagnosedFailure, isGap, isInconclusiveWithChromeReuse, reportScope, reuseDifference, reuseGap, targetVerdict} from '../report-metrics.mjs';
+import {diagnosedFailure, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, reportScope, reuseDifference, reuseGap, singleBrowserReuseBySite, targetVerdict} from '../report-metrics.mjs';
 import {prefetchResponseScope} from './replay.mjs';
 import {compareTargets} from './run-comparison.mjs';
 import {hostnameFingerprint, publicationPolicy} from './publication-policy.mjs';
@@ -98,4 +98,28 @@ test('find reuse differences in both directions on comparable navigations', () =
   assert.equal(reuseDifference({...firefoxOnly, chrome:{activation:{state:'unobserved'}}}), undefined);
   assert.equal(reuseDifference({...firefoxOnly, chrome:{activation:{state:'ordinary',url:'https://example.com/'}}}), undefined);
   assert.equal(reuseDifference({...firefoxOnly, chrome:used}), undefined);
+});
+
+test('use the full site population for one-sided reuse observations', () => {
+  const reused = browser => ({[browser]:{activation:{state:'used'}}, [browser === 'chrome' ? 'firefox' : 'chrome']:{}});
+  const rows = [
+    {site:'https://www.example.com/', ...reused('chrome')},
+    {site:'https://example.com/second-entry', ...reused('firefox')},
+    {site:'https://other.example/', ...reused('chrome')},
+    {site:'https://www.other.example/another', ...reused('chrome')},
+    {site:'https://third.example/', ...reused('firefox')},
+  ];
+  assert.deepEqual([...singleBrowserReuseBySite(rows)], [['other.example','chrome'], ['third.example','firefox']]);
+});
+
+test('identify the other browser’s navigation result independently of prefetch failure', () => {
+  const url = 'https://example.com/article';
+  const reused = {activation:{state:'used',url}};
+  const ordinary = {activation:{state:'ordinary',url}};
+  const row = {chrome:reused, firefox:ordinary, activationVerdict:reuseGap};
+  assert.equal(otherNavigationOutcome(row, 'chrome'), 'confirmed-no-reuse');
+  assert.equal(otherNavigationOutcome({...row, activationVerdict:'Inconclusive'}, 'chrome'), 'inconclusive');
+  assert.equal(otherNavigationOutcome({...row, firefox:{activation:{state:'unobserved'}}}, 'chrome'), 'unobserved');
+  assert.equal(otherNavigationOutcome({...row, firefox:{activation:{state:'ordinary',url:url+'/different'}}}, 'chrome'), 'different-url');
+  assert.equal(otherNavigationOutcome({...row, navigationDestinationsDiffer:true}, 'chrome'), 'different-url');
 });

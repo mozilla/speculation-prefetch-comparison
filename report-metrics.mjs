@@ -47,6 +47,28 @@ export function reuseDifference(row) {
   }
 }
 
+export function singleBrowserReuseBySite(targets) {
+  const outcomes = new Map();
+  for (const row of targets) {
+    const site = siteKey(row.site);
+    const seen = outcomes.get(site) ?? new Set();
+    if (row.chrome.activation?.state === 'used') seen.add('chrome');
+    if (row.firefox.activation?.state === 'used') seen.add('firefox');
+    outcomes.set(site, seen);
+  }
+  return new Map([...outcomes].filter(([, seen]) => seen.size === 1)
+    .map(([site, seen]) => [site, [...seen][0]]));
+}
+
+export function otherNavigationOutcome(row, browser) {
+  const other = browser === 'chrome' ? 'firefox' : 'chrome';
+  const observed = row[other].activation;
+  if (!observed || observed.state === 'unobserved') return 'unobserved';
+  if (row.navigationDestinationsDiffer ||
+      (observed.url && row[browser].activation?.url && observed.url !== row[browser].activation.url)) return 'different-url';
+  return reuseDifference(row) === browser ? 'confirmed-no-reuse' : 'inconclusive';
+}
+
 export function isInconclusiveWithChromeReuse(row) {
   return targetVerdict(row, true) === 'Inconclusive' &&
     row.chrome.activation?.state === 'used' && row.firefox.activation?.state !== 'used';

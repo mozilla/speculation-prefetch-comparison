@@ -35,6 +35,8 @@ const targets=pages.flatMap(site=>site.targets.filter(t=>publicUrl(t.url)).map(t
   site:publicUrl(site.url),url:publicUrl(t.url),chromePage:publicUrl(site.chrome?.url),firefoxPage:publicUrl(site.firefox?.url),
   scope:t.scope,sources:t.sources,actions:t.actions,matchingRule:t.matchingRule,verdict:t.verdict,
   activationVerdict:t.activationVerdict,
+  navigationDestinationsDiffer:t.chrome.activation?.url && t.firefox.activation?.url
+    ? t.chrome.activation.url !== t.firefox.activation.url || undefined : undefined,
   cause:t.activationVerdict==='Firefox navigation reuse gap'&&t.firefox.activation?.deliveryType==='cache'?'Firefox reported HTTP cache'
     :t.cause==='Firefox reuse unobserved'&&t.firefox.outcome==='sent'?'Firefox response completion unobserved at click':t.cause,geckoCause:t.geckoCause,geckoEvents:t.geckoEvents,
   clickWithoutCommit:t.clickWithoutCommit,

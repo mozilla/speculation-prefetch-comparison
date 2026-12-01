@@ -167,22 +167,29 @@ const navigationTiming = `JSON.stringify((() => {
     deliveryType:entry?.deliveryType ?? null};
 })())`;
 
-function navigationResult(timing) {
-  if (!timing) return {state:'unobserved'};
+export function observedNavigation(timing, previous, destinations) {
+  const url = clean(timing.url);
+  if (!url || timing.timeOrigin === previous) return;
   const type = timing.deliveryType;
-  return {state:type === 'navigational-prefetch' ? 'used' : type == null ? 'unobserved' : 'ordinary', url:clean(timing.url), deliveryType:type, loadEventEnd:timing.loadEventEnd};
+  const used = type === 'navigational-prefetch';
+  if (!(timing.loadEventEnd > 0) && !(used && destinations.has(url))) return;
+  return {
+    state: used ? 'used' : type == null ? 'unobserved' : 'ordinary',
+    url, deliveryType: type, loadEventEnd: timing.loadEventEnd,
+  };
 }
 
-async function arrival(page, previous) {
+async function arrival(page, previous, destinations) {
   const deadline=Date.now()+16000;
   while (Date.now()<deadline) {
     await wait(220);
     try {
       const timing=JSON.parse(await page.evaluate(navigationTiming));
-      if (clean(timing.url) && timing.timeOrigin!==previous && timing.loadEventEnd>0) return navigationResult(timing);
+      const observation = observedNavigation(timing, previous, destinations);
+      if (observation) return observation;
     } catch {}
   }
-  return navigationResult();
+  return {state:'unobserved'};
 }
 
 function isSafeTarget(url) {
@@ -365,7 +372,9 @@ export async function replay(entry, browsers, dwellMs, raw) {
       try {return JSON.parse(await page.evaluate(navigationTiming));} catch {return null;}
     }));
     await Promise.all(pages.map((page,i)=>page.input('up',points[i].x,points[i].y)));
-    [target.chrome.activation,target.firefox.activation]=await Promise.all(pages.map((page,i)=>arrival(page,[cdoc,fdoc][i].timeOrigin)));
+    const destinations = new Set([target.url, target.chrome.responseUrl, target.firefox.responseUrl]);
+    [target.chrome.activation,target.firefox.activation]=await Promise.all(
+      pages.map((page,i)=>arrival(page,[cdoc,fdoc][i].timeOrigin,destinations)));
     const clicks=await Promise.all(pages.map(async page=>{
       try {return JSON.parse(await page.evaluate('JSON.stringify(window.__prefetchReplayClick ?? null)'));} catch {return null;}
     }));

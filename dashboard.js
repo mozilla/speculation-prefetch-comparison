@@ -1,4 +1,4 @@
-import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, overviewFinding, rejectedRedirect, reportScope, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=redirect-history';
+import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, overviewFinding, rejectedRedirect, reportScope, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=early-reuse';
 
 (async () => {
   const byId = id => document.getElementById(id);
@@ -22,9 +22,9 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   const params = new URL(location.href).searchParams;
   const requested = params.get('run');
   if (requested || params.has('site') || !['', '#coverage'].includes(location.hash)) byId('startup-overview').hidden = true;
-  const index = await readJson('runs/index.json?view=redirect-history');
+  const index = await readJson('runs/index.json?view=early-reuse');
   const selected = index.runs.find(run => run.id === requested) ?? index.runs.find(run => run.id === index.latest);
-  const runPath = 'runs/' + selected.id + '/report.json?view=redirect-history';
+  const runPath = 'runs/' + selected.id + '/report.json?view=early-reuse';
   const report = await readJson(runPath);
   const el = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -36,6 +36,10 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   const activation = meta.methodology === 'activation';
   const gapLabel = activation ? reuseGap : 'Firefox response failed';
   const {aggregate, publicAggregate, funnel} = meta;
+  byId('navigation-method').textContent = meta.timing === 'reuse-before-load'
+    ? 'The crawler confirms reuse as soon as deliveryType reports navigational-prefetch on the expected new document. Other navigation results require the load event to finish.'
+    : activation ? 'This run measured deliveryType after the load event finished.'
+      : 'This run measured prefetch responses before navigation.';
   const verdictOf = row => targetVerdict(row, activation);
   for (const run of index.runs) {
     const option = el('option', run.label);
@@ -333,7 +337,8 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     if (activation) {
       for (const [label,browser] of [['Chrome',row.chrome],['Firefox',row.firefox]]) {
         const navigation = browser.activation;
-        field(fields, label + ' navigation', [navigationText(browser), navigation?.deliveryType ?? '', navigation?.url ?? ''].filter(Boolean).join(' · '));
+        const beforeLoad = navigation?.state === 'used' && navigation.loadEventEnd === 0 ? 'Confirmed before load' : '';
+        field(fields, label + ' navigation', [navigationText(browser), navigation?.deliveryType, beforeLoad, navigation?.url].filter(Boolean).join(' · '));
       }
       if (rowCause(row)) field(fields, 'Cause', rowCause(row));
       const bug = bugLink(rowCause(row));

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=redirect-history">
-  <script type="module" src="dashboard.js?v=redirect-history"></script>
+  <link rel="stylesheet" href="styles.css?v=early-reuse">
+  <script type="module" src="dashboard.js?v=early-reuse"></script>
 </head>
 <body>
   <header class="topbar">
@@ -30,7 +30,7 @@
     <section id="startup-overview" class="workspace report-only" aria-label="Latest crawl summary">
       <div>
         <h1>Chrome vs. Firefox prefetch</h1>
-        <div class="finding-main"><p class="finding-text">Chrome reused a prefetch on 78 sites and Firefox on 71 sites. The crawl found Firefox gaps at 4 sites.</p></div>
+        <div class="finding-main"><p class="finding-text">Chrome reused a prefetch on 77 sites and Firefox on 72 sites. The crawl found Firefox gaps at 3 sites.</p></div>
       </div>
     </section>
     <p id="load-status" role="status" hidden></p>
@@ -262,8 +262,9 @@
             </div>
             <div>
               <h3>Evidence and scope</h3>
-              <p>Chrome readiness comes from CDP <code>Preload</code>. Firefox request and response observations come from WebDriver BiDi events for <code>Sec-Purpose: prefetch</code>. Navigation reuse is measured using <code>PerformanceNavigationTiming.deliveryType</code> after the load event finishes. Origin scope is relative to the committed source and uses the scheme and registrable domain. When a Firefox prefetch redirect changes scope, the scope cards use the final observed response or the rejected destination. Inspect shows the initial scope and the redirect.</p>
-              <p>Run data includes browser versions, the Nightly build ID, and the effective and default values of the prefetch-related preferences. The earlier baseline measured response outcomes before navigation.</p>
+              <p>Chrome readiness comes from CDP <code>Preload</code>. Firefox request and response observations come from WebDriver BiDi events for <code>Sec-Purpose: prefetch</code>. Origin scope is relative to the committed source and uses the scheme and registrable domain. When a Firefox prefetch redirect changes scope, the scope cards use the final observed response or the rejected destination. Inspect shows the initial scope and the redirect.</p>
+              <p id="navigation-method"></p>
+              <p>Run data includes browser versions, the Nightly build ID, and the effective and default values of the prefetch-related preferences.</p>
             </div>
             <div>
               <details class="inventory" id="pref-detail" hidden>

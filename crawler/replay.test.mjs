@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {classifyActivation, firefoxRedirectDiagnostic, scope, selectCandidates} from './replay.mjs';
+import {classifyActivation, firefoxRedirectDiagnostic, observedNavigation, scope, selectCandidates} from './replay.mjs';
 
 const source='https://www.example.com/';
 const target='https://app.example.com/read';
@@ -51,4 +51,24 @@ test('attribute a redirect rejection only to one observed speculative request',(
   });
   events.push({method:'network.beforeRequestSent',params:{request:{...request,url:source},redirectCount:0}});
   assert.equal(firefoxRedirectDiagnostic(source,address,events,log),undefined);
+});
+
+test('accept confirmed reuse for the expected new document before load', () => {
+  const destinations = new Set([target]);
+  const timing = {url:target, timeOrigin:2, loadEventEnd:0, deliveryType:'navigational-prefetch'};
+  assert.deepEqual(observedNavigation(timing, 1, destinations), {
+    url:target, state:'used', loadEventEnd:0, deliveryType:'navigational-prefetch',
+  });
+  assert.equal(observedNavigation(timing, 2, destinations), undefined);
+  assert.equal(observedNavigation({...timing, url:source}, 1, destinations), undefined);
+});
+
+test('wait for load before interpreting other delivery types', () => {
+  const destinations = new Set([target]);
+  for (const deliveryType of ['', 'cache', null]) {
+    const timing = {url:target, timeOrigin:2, loadEventEnd:0, deliveryType};
+    assert.equal(observedNavigation(timing, 1, destinations), undefined);
+    assert.equal(observedNavigation({...timing, loadEventEnd:1}, 1, destinations).state,
+      deliveryType == null ? 'unobserved' : 'ordinary');
+  }
 });

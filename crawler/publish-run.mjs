@@ -8,7 +8,7 @@ const [id, label, runFile, discoveryFile, controlFile] = process.argv.slice(2);
 if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id ?? '') || !label || !runFile) throw Error('Usage: node crawler/publish-run.mjs RUN_ID LABEL RUN_JSON [DISCOVERY_JSON|-] [CONTROL_JSON]');
 const read=async path=>JSON.parse(await readFile(path,'utf8'));
 const run=await read(runFile);
-if(run.timing!=='after-load-event') throw Error('Run must record deliveryType after the load event');
+if(!['after-load-event','reuse-before-load'].includes(run.timing)) throw Error('Unknown navigation measurement policy');
 if(!run.completedAt || !run.sites?.length || run.sites.length!==run.planned) throw Error('The paired run is incomplete');
 const discovery=discoveryFile&&discoveryFile!=='-'?await read(discoveryFile):{rows:[]};
 const control=controlFile?await read(controlFile):null;

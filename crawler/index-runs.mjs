@@ -23,13 +23,14 @@ for(const item of await readdir('runs',{withFileTypes:true})) {
 }
 if(!runs.some(run=>run.id===latest)) throw Error('Missing default run '+latest);
 const reference=reports.find(run=>run.id===latest);
-if (reference) {
+const compatibleTiming = new Set(['after-load-event', 'reuse-before-load']);
+if (reference && compatibleTiming.has(reference.timing)) {
   const prefs = ['dom.speculation_rules.enabled', 'dom.speculation_rules.prefetch.dry_run',
     'dom.speculation_rules.same_site_only', 'dom.performance.deliverytype.enabled'];
   for (const other of reports) {
     if (!other.firefoxId || other.firefoxId === reference.firefoxId ||
         other.chromeRevision !== reference.chromeRevision || other.dwellMs !== reference.dwellMs ||
-        other.timing !== reference.timing ||
+        !compatibleTiming.has(other.timing) ||
         !prefs.every(pref => other.preferences?.[pref]?.value === reference.preferences?.[pref]?.value)) continue;
     const comparison = compareTargets(other.targets, reference.targets);
     if (comparison.pairs) runs.find(run => run.id === other.id).comparison = comparison;

@@ -49,7 +49,7 @@ try {
   if(workers.some(pair=>buildKey(pair)!==buildKey(workers[0]))) throw Error('Workers disagree on browser build or effective preferences');
   const [chrome,firefox]=workers[0];
   const metadata={startedAt,chrome:chrome.build,firefox:firefox.build,dwellMs:dwell,workers:workers.length,
-    timing:'after-load-event',source:discovery.source,screened:discovery.rows.length,screenedHttp200:discovery.rows.filter(r=>r.status===200).length,
+    timing:'reuse-before-load',source:discovery.source,screened:discovery.rows.length,screenedHttp200:discovery.rows.filter(r=>r.status===200).length,
     screenedWithRuleSignal:discovery.rows.filter(r=>r.header||r.inline).length,eligibleEntries:selected.size,planned:entries.length};
   await writeFile(join(output,'run.json'),JSON.stringify(metadata,null,2));
   let cursor=0;

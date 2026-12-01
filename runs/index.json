@@ -1,6 +1,21 @@
 {
-  "latest": "2026-11-30-ranked",
+  "latest": "2026-12-01-ranked",
   "runs": [
+    {
+      "id": "2026-12-01-ranked",
+      "label": "Dec 1 · Ranked replay",
+      "startedAt": "2026-12-01T14:54:19.232Z",
+      "firefox": "163.0a1",
+      "firefoxId": "20261130095155",
+      "chrome": "158.0.8127.38",
+      "methodology": "activation",
+      "source": "Tranco 648JX and known seeds",
+      "chromeUsedSites": 77,
+      "firefoxUsedSites": 72,
+      "gapSites": 3,
+      "reuseGapSites": 2,
+      "prefetchOnlyGapSites": 1
+    },
     {
       "id": "2026-11-30-ranked",
       "label": "Nov 30 · Ranked activation crawl",
@@ -31,9 +46,9 @@
       "reuseGapSites": 0,
       "prefetchOnlyGapSites": 2,
       "comparison": {
-        "pairs": 9,
-        "earlierGaps": 2,
-        "latestGaps": 2
+        "pairs": 6,
+        "earlierGaps": 0,
+        "latestGaps": 0
       }
     },
     {

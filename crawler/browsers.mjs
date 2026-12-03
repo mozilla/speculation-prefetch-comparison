@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readdir, open, stat, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, open, stat, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -110,11 +110,19 @@ async function readLogs(profile, offsets) {
   return chunks.join('\n').split('\n').filter(Boolean).sort().join('\n');
 }
 
-export async function launch(engine) {
+export async function launch(engine, {disableSpeculation = false} = {}) {
   const chrome = engine === 'chrome';
   const profile = await mkdtemp(join(tmpdir(), 'speculation-scan-'));
   const port = await unusedPort();
   const log = join(profile, 'network.log');
+  if (disableSpeculation) {
+    if (chrome) {
+      await mkdir(join(profile, 'Default'));
+      await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify({net:{network_prediction_options:2}}));
+    } else {
+      await writeFile(join(profile, 'user.js'), 'user_pref("dom.speculation_rules.enabled", false);\n');
+    }
+  }
   const binary = chrome
     ? process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
     : process.env.FIREFOX_BIN ?? '/Applications/Firefox Nightly.app/Contents/MacOS/firefox';
@@ -183,6 +191,7 @@ export async function tab(browser) {
     await call('Emulation.setDeviceMetricsOverride', {width: 1365, height: 900, deviceScaleFactor: 1, mobile: false});
     return {
       events,
+      mainFrame: async () => (await call('Page.getFrameTree')).frameTree.frame.id,
       candidateAnchor: async backendNodeId => {
         let objectId;
         try {

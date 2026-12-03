@@ -319,6 +319,19 @@ export function classifyActivation(target, equivalent, sameSiteOnly) {
   return 'Firefox navigation reuse gap';
 }
 
+async function prepareClick(pages, url, label, points) {
+  await Promise.all(pages.map((page,i)=>page.input('move',points[i].x,points[i].y)));
+  await wait(600);
+  const confirmed=await Promise.all(pages.map(async (page,i)=>{
+    const point=JSON.parse(await page.evaluate(hitTest(url,label)));
+    if(!point) return false;
+    points[i]=point;
+    await page.input('move',point.x,point.y);
+    return true;
+  }));
+  return confirmed.every(Boolean);
+}
+
 export async function replay(entry, browsers, dwellMs, raw) {
   const offsets=await browsers[1].logOffsets();
   const pages=[];
@@ -346,16 +359,9 @@ export async function replay(entry, browsers, dwellMs, raw) {
     record.coverage='Link matched';
     const target={url:candidate.url,scope:candidate.scope,sources:candidate.sources,
       matchingRule:ownsRule(candidate,fdoc,firefox.events),actions:['hover and click','hover and click']};
-    await Promise.all(pages.map((page,i)=>page.input('move',points[i].x,points[i].y)));
-    await wait(600);
-    const confirmed=await Promise.all(pages.map(async (page,i)=>{
-      const point=JSON.parse(await page.evaluate(hitTest(candidate.url,selection.label)));
-      if(!point) return false;
-      points[i]=point;
-      await page.input('move',point.x,point.y);
-      return true;
-    }));
-    if(!confirmed.every(Boolean)) return {...record,coverage:'Matched link moved before click'};
+    if (!await prepareClick(pages, candidate.url, selection.label, points)) {
+      return {...record, coverage:'Matched link moved before click'};
+    }
     await Promise.all(pages.map(page=>page.evaluate(`(() => {
       window.__prefetchReplayClick = null;
       document.addEventListener('click', event => {
@@ -419,5 +425,106 @@ export async function replay(entry, browsers, dwellMs, raw) {
     } finally {
       await Promise.allSettled(pages.map(page=>page.close()));
     }
+  }
+}
+
+function performanceSnapshot(windowMs, previous) {
+  if (performance.timeOrigin === previous) return null;
+  const navigation = performance.getEntriesByType('navigation')[0];
+  if (!navigation) return null;
+  const observers = globalThis.__prefetchTimingObservers ??= {};
+  const supported = globalThis.PerformanceObserver?.supportedEntryTypes ?? [];
+  if (!observers.lcp && supported.includes('largest-contentful-paint')) {
+    const record = entries => {
+      for (const entry of entries) {
+        if (entry.startTime <= windowMs) observers.lcpTime = entry.startTime;
+      }
+    };
+    observers.lcp = new PerformanceObserver(list => record(list.getEntries()));
+    observers.lcp.observe({type:'largest-contentful-paint', buffered:true});
+    observers.readLcp = () => record(observers.lcp.takeRecords());
+  }
+  observers.readLcp?.();
+  const reached = value => Number.isFinite(value) && value > 0 && value <= windowMs ? value : null;
+  const responseTime = value => {
+    if (value > 0) return reached(value);
+    return value === 0 && navigation.deliveryType === 'navigational-prefetch' &&
+      document.readyState !== 'loading' ? 0 : null;
+  };
+  const fcp = performance.getEntriesByName('first-contentful-paint','paint')[0];
+  return {
+    url:location.href, timeOrigin:performance.timeOrigin, elapsed:performance.now(),
+    deliveryType:navigation.deliveryType ?? null, status:navigation.responseStatus,
+    prerendered:navigation.activationStart > 0,
+    metrics:{
+      responseStart:responseTime(navigation.responseStart), responseEnd:responseTime(navigation.responseEnd),
+      fcp:reached(fcp?.startTime), lcp:reached(observers.lcpTime),
+      domContentLoaded:reached(navigation.domContentLoadedEventEnd), load:reached(navigation.loadEventEnd),
+    },
+    lcpSupported:supported.includes('largest-contentful-paint'),
+  };
+}
+
+function documentResponseAt(events, finalUrl, frame) {
+  if (!frame) {
+    return events.findLast(({method, params:p}) => method === 'network.responseStarted' &&
+      p.navigation && p.request.destination === 'document' && clean(p.response.url) === finalUrl)?.params.timestamp;
+  }
+  const response = events.findLast(({method, params:p}) => method === 'Network.responseReceived' &&
+    p.type === 'Document' && p.frameId === frame && clean(p.response.url) === finalUrl)?.params;
+  if (!response) return;
+  const request = events.findLast(({method, params:p}) => method === 'Network.requestWillBeSent' &&
+    p.requestId === response.requestId && p.loaderId === response.loaderId && clean(p.request.url) === finalUrl)?.params;
+  if (request) return (request.wallTime + response.timestamp - request.timestamp) * 1000;
+}
+
+export async function measureNavigation(entry, browser, dwellMs, windowMs) {
+  const page = await tab(browser);
+  try {
+    const frame = await page.mainFrame?.();
+    const source = await load(page, entry.url, browser.engine);
+    if (source.status !== 200) return {status:'entry-unavailable'};
+    if (!isSafeTarget(entry.target)) return {status:'target-unavailable'};
+    const candidate = source.links.find(([url]) => clean(url) === entry.target);
+    if (!candidate) return {status:'link-unavailable'};
+    const label = candidate[1];
+    const points = [JSON.parse(await page.evaluate(hitTest(entry.target, label)))];
+    if (!points[0] || !await prepareClick([page], entry.target, label, points)) return {status:'link-unavailable'};
+    const [point] = points;
+    await page.input('down', point.x, point.y);
+    await wait(dwellMs);
+    const before = JSON.parse(await page.evaluate(navigationTiming));
+    if (before?.timeOrigin !== source.timeOrigin) return {status:'entry-changed'};
+    const release = Date.now();
+    await page.input('up', point.x, point.y);
+    const deadline = release + 16000 + windowMs;
+    while (Date.now() < deadline) {
+      try {
+        const result = JSON.parse(await page.evaluate(
+          'JSON.stringify((' + performanceSnapshot + ')(' + windowMs + ',' + source.timeOrigin + '))'));
+        const url = clean(result?.url);
+        if (url && result.elapsed >= windowMs) {
+          const beforeNavigation = result.timeOrigin - release;
+          const clickToFcp = beforeNavigation >= 0 && Number.isFinite(result.metrics.fcp)
+            ? beforeNavigation + result.metrics.fcp : null;
+          const responseAt = documentResponseAt(page.events, url, frame);
+          const clickToResponseStart = responseAt >= release ? responseAt - release : null;
+          const chrome = browser.engine === 'chrome';
+          const prefetch = chrome ? chromeEvidence(page.events, entry.target) : firefoxEvidence(page.events, entry.target);
+          const speculated = chrome ? prefetch.timeline.some(event => ['Running','Ready','Success'].includes(event.status))
+            : prefetch.outcome !== 'none';
+          return {
+            status:'measured', source:source.url, label, url, deliveryType:result.deliveryType,
+            http:result.status, prerendered:result.prerendered, lcpSupported:result.lcpSupported,
+            prefetch:prefetch.outcome, speculated,
+            metrics:{...result.metrics, clickToResponseStart, clickToFcp},
+          };
+        }
+      } catch {}
+      await wait(200);
+    }
+    return {status:'navigation-unobserved'};
+  } finally {
+    await page.close();
   }
 }

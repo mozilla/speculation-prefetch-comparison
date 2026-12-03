@@ -35,6 +35,23 @@ The crawler samples `deliveryType` on the new top-level document. A `navigationa
 
 Run `node crawler/control.mjs .work/control.json` to serve equivalent same-origin and same-site cross-origin HTML targets on two localhost ports. The control records server-side `Sec-Purpose`, Firefox's BiDi response lifecycle, ORB diagnostics, and both navigation delivery markers. It checks that Chrome activates both targets and that enabled Firefox activates the same-origin target. No pref changes are needed.
 
+## Measure navigation timings
+
+Use the timing runner to compare the same link with and without speculative preloading in each browser. A case file contains entry and target URLs, or a published crawl report with a `targets` array. Specify a smaller case file for focused regression checks.
+
+```json
+[{"url":"https://9to5mac.com/","target":"https://9to5mac.com/author/apollozac/"}]
+```
+
+```sh
+node crawler/measure.mjs --cases .work/timing-cases.json --rounds 3 --window 5000 --output .work/timing-run.json
+node crawler/publish-timings.mjs .work/timing-run.json timing-report.json
+```
+
+The runner alternates enabled-first and disabled-first trials in fresh browser contexts and replays one navigation at a time. The Chrome control disables page preloading and the Firefox control disables speculation rules. Each accepted pair loads the same entry and final page via the same link, receives HTTP 200, and has an observed prefetch attempt in the enabled arm. Pairs with control prefetch or prerender are excluded. A prefetch attempt can affect the navigation even if the browser does not reuse it.
+
+Response start, response end, FCP, DOMContentLoaded and load are measured relative to navigation start. LCP is the latest observed candidate within the configured window. Click measurements start when the runner dispatches mouse release. Click to document response uses the browser's document-response event for the final document. As reported by the browser, a reused prefetch can have zero for a navigation response milestone. Measurements outside the observation window or missing from the browser remain unavailable. The published report includes per-pair observations and the median of the paired enabled-minus-disabled deltas. Live-site results are headless measurements and reflect the tested builds, pages and network conditions.
+
 ## Output format
 
 - `.work/replay/run.json` records a pinned Chrome revision and Nightly build ID, preference values and defaults, discovery counts, and paired entry pages. `progress.jsonl` has one indexed record per replay for monitoring. Use `node crawler/merge-retries.mjs MERGED_JSON BASE_RUN_JSON RETRY_RUN_JSON` to replace transport failures. It verifies the browser builds, preferences, and measurement settings, and correlates redirect diagnostics when local captures are available.

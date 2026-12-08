@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=timing-comparison">
-  <script type="module" src="dashboard.js?v=timing-comparison"></script>
+  <link rel="stylesheet" href="styles.css?v=appearance-toggle">
+  <script type="module" src="dashboard.js?v=appearance-toggle"></script>
 </head>
 <body>
   <header class="topbar">
@@ -21,11 +21,15 @@
     </nav>
     <div class="run-controls">
       <label><span class="sr-only">Crawl run</span><select id="run-picker" disabled></select></label>
-      <label><span class="sr-only">Appearance</span><select id="theme-picker">
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select></label>
+      <button class="glass theme-control" id="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false">
+        <svg class="theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2.75v2m0 14.5v2m9.25-9.25h-2m-14.5 0h-2m15.8-6.55-1.4 1.4m-10.3 10.3-1.4 1.4m13.1 0-1.4-1.4M6.85 6.85l-1.4-1.4"></path>
+        </svg>
+        <svg class="theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20.75 15.15A9 9 0 0 1 8.85 3.25a9 9 0 1 0 11.9 11.9Z"></path>
+        </svg>
+      </button>
     </div>
   </header>
   <main id="main">

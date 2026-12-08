@@ -3,17 +3,25 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
 
 (async () => {
   const byId = id => document.getElementById(id);
-  const themePicker = byId('theme-picker');
+  const themeToggle = byId('theme-toggle');
+  const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const isDarkTheme = () => root.dataset.theme ? root.dataset.theme === 'dark' : systemTheme.matches;
+  function updateThemeToggle() {
+    const dark = isDarkTheme();
+    themeToggle.setAttribute('aria-pressed', String(dark));
+    themeToggle.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+  }
   let storedTheme;
   try { storedTheme = localStorage.getItem('prefetch-theme'); } catch {}
-  if (['light', 'dark'].includes(storedTheme)) {
-    themePicker.value = storedTheme;
-    document.documentElement.dataset.theme = storedTheme;
-  }
-  themePicker.addEventListener('change', () => {
-    const theme = themePicker.value;
-    document.documentElement.dataset.theme = theme;
+  if (['light', 'dark'].includes(storedTheme)) root.dataset.theme = storedTheme;
+  updateThemeToggle();
+  systemTheme.addEventListener('change', updateThemeToggle);
+  themeToggle.addEventListener('click', () => {
+    const theme = isDarkTheme() ? 'light' : 'dark';
+    root.dataset.theme = theme;
     try { localStorage.setItem('prefetch-theme', theme); } catch {}
+    updateThemeToggle();
   });
   async function readJson(url) {
     const response = await fetch(url, {cache: url.startsWith('runs/index.json') ? 'no-cache' : 'default'});

@@ -110,7 +110,12 @@ async function readLogs(profile, offsets) {
   return chunks.join('\n').split('\n').filter(Boolean).sort().join('\n');
 }
 
-export async function launch(engine, {disableSpeculation = false} = {}) {
+function withoutGeckoLog(env) {
+  const {MOZ_LOG, MOZ_LOG_MODULES, MOZ_LOG_FILE, NSPR_LOG_MODULES, NSPR_LOG_FILE, ...rest} = env;
+  return rest;
+}
+
+export async function launch(engine, {disableSpeculation = false, geckoLog = true} = {}) {
   const chrome = engine === 'chrome';
   const profile = await mkdtemp(join(tmpdir(), 'speculation-scan-'));
   const port = await unusedPort();
@@ -131,7 +136,8 @@ export async function launch(engine, {disableSpeculation = false} = {}) {
     : ['--headless', '--width=1380', '--height=970', '--profile', profile, '--no-remote', '--remote-allow-system-access'];
   const child = spawn(binary, [...args, '--remote-debugging-port=' + port, 'about:blank'], {
     stdio: ['ignore', 'ignore', 'pipe'],
-    env: chrome ? process.env : {...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1', MOZ_LOG: 'timestamp,sync,SpeculationRules:5,ORB:5', MOZ_LOG_FILE: log},
+    env: chrome ? process.env : {...geckoLog ? process.env : withoutGeckoLog(process.env), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1',
+      ...geckoLog && {MOZ_LOG: 'timestamp,sync,SpeculationRules:5,ORB:5', MOZ_LOG_FILE: log}},
   });
   let stderr = '';
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
@@ -164,7 +170,7 @@ export async function launch(engine, {disableSpeculation = false} = {}) {
       : await firefoxBuild(rpc);
     const version = build.version ?? build.product;
     if (!chrome) await rpc.call('session.subscribe', {
-      events: ['network.beforeRequestSent', 'network.responseStarted', 'network.responseCompleted', 'network.fetchError', 'log.entryAdded'],
+      events: ['network.beforeRequestSent', 'network.responseStarted', 'network.responseCompleted', 'network.fetchError', 'log.entryAdded', 'script.message'],
     });
     return {engine, rpc, version, build, stop, profile,
       logOffsets: () => logOffsets(profile),
@@ -175,6 +181,12 @@ export async function launch(engine, {disableSpeculation = false} = {}) {
     throw error;
   }
 }
+
+const clickChannel = 'prefetchTimingClick';
+const clickListener = `send => document.addEventListener('click', event => {
+  const anchor = event.composedPath().find(node => node?.matches?.('a[href],area[href]'));
+  send(JSON.stringify({href: anchor?.href ?? null, trusted: event.isTrusted, at: performance.timeOrigin + event.timeStamp}));
+}, {capture: true, once: true})`;
 
 export async function tab(browser) {
   const {rpc} = browser;
@@ -191,7 +203,6 @@ export async function tab(browser) {
     await call('Emulation.setDeviceMetricsOverride', {width: 1365, height: 900, deviceScaleFactor: 1, mobile: false});
     return {
       events,
-      mainFrame: async () => (await call('Page.getFrameTree')).frameTree.frame.id,
       candidateAnchor: async backendNodeId => {
         let objectId;
         try {
@@ -225,6 +236,12 @@ export async function tab(browser) {
       input: async (kind, x, y) => call('Input.dispatchMouseEvent',
         {type: {move:'mouseMoved', down:'mousePressed', up:'mouseReleased'}[kind], x, y,
           button: kind === 'move' ? 'none' : 'left', clickCount: kind === 'move' ? 0 : 1}),
+      watchClick: async () => {
+        await call('Runtime.addBinding', {name: clickChannel});
+        await call('Runtime.evaluate', {expression: '(' + clickListener + ')(payload => ' + clickChannel + '(payload))'});
+      },
+      clicks: () => events.filter(({method, params}) => method === 'Runtime.bindingCalled' && params.name === clickChannel)
+        .map(({params}) => JSON.parse(params.payload)),
       close: async () => {
         unobserve();
         await rpc.call('Target.disposeBrowserContext', {browserContextId});
@@ -254,6 +271,10 @@ export async function tab(browser) {
         kind === 'move' ? {type: 'pointerMove', x, y, duration: 0} : {type: kind === 'down' ? 'pointerDown' : 'pointerUp', button: 0},
       ],
     }]}),
+    watchClick: () => rpc.call('script.callFunction', {functionDeclaration: clickListener, target: {context}, awaitPromise: false,
+      arguments: [{type: 'channel', value: {channel: clickChannel}}]}),
+    clicks: () => events.filter(({method, params}) => method === 'script.message' && params.channel === clickChannel &&
+      params.source.context === context).map(({params}) => JSON.parse(params.data.value)),
     close: async () => {
       unobserve();
       await rpc.call('browser.removeUserContext', {userContext});

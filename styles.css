@@ -365,8 +365,9 @@ thead th, td { color: var(--muted); }
 #timing-interpretation { margin-block-end: .55rem; font-size: .78rem; }
 .timing-table :is(th, td) { vertical-align: top; }
 .timing-table td { font-variant-numeric: tabular-nums; }
-.timing-table td:nth-child(n+3):nth-child(-n+5) { text-align: end; white-space: nowrap; }
+.timing-table td:nth-child(n+3):nth-child(-n+7) { text-align: end; white-space: nowrap; }
 .timing-table td:last-child { min-inline-size: 8rem; }
+.timing-winner { display: block; color: var(--status-color); font-size: .82rem; font-weight: 600; }
 .timing-samples { padding-inline-start: 1rem; margin-block: .35rem; }
 #timing-method { max-inline-size: 72ch; }
 

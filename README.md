@@ -37,20 +37,22 @@ Run `node crawler/control.mjs .work/control.json` to serve equivalent same-origi
 
 ## Measure navigation timings
 
-Use the timing runner to compare the same link with and without speculative preloading in each browser. A case file contains entry and target URLs, or a published crawl report with a `targets` array. Specify a smaller case file for focused regression checks.
+Use the timing runner to compare the same link with and without speculative preloading in each browser. A case file contains entry and target URLs. A local crawl `run.json` or a published crawl report also works; the runner then takes the targets where Chrome reported a ready prefetch and Firefox sent a prefetch request, whether it completed, failed or stayed in flight. Published reports strip query strings, so prefer the local `run.json`. `--limit` bounds the number of cases.
 
 ```json
 [{"url":"https://9to5mac.com/","target":"https://9to5mac.com/author/apollozac/"}]
 ```
 
 ```sh
-node crawler/measure.mjs --cases .work/timing-cases.json --rounds 3 --window 5000 --output .work/timing-run.json
+node crawler/measure.mjs --cases .work/replay/run.json --limit 20 --rounds 10 --hover 100,2000 --press 100 --window 5000 --output .work/timing-run.json
 node crawler/publish-timings.mjs .work/timing-run.json timing-report.json
 ```
 
-The runner alternates enabled-first and disabled-first trials in fresh browser contexts and replays one navigation at a time. The Chrome control disables page preloading and the Firefox control disables speculation rules. Each accepted pair loads the same entry and final page via the same link, receives HTTP 200, and has an observed prefetch attempt in the enabled arm. Pairs with control prefetch or prerender are excluded. A prefetch attempt can affect the navigation even if the browser does not reuse it.
+Each case starts with a discarded warm-up pair, then runs an even number of rounds. Rounds alternate the arm that runs first, and each round measures every hover value, in reverse order on alternate rounds. Every trial uses a fresh browser context and replays one navigation at a time. The pointer rests on the link for the hover time, presses for `--press` milliseconds, then releases. Short hover values measure clicks while a hover-triggered prefetch is still in flight. Rules with immediate eagerness start during the entry page load and are not affected by the hover time. A case takes roughly two browsers × two arms × (1 warm-up + rounds × hover values) trials of 5 to 15 seconds each.
 
-Response start, response end, FCP, DOMContentLoaded and load are measured relative to navigation start. LCP is the latest observed candidate within the configured window. Click measurements start when the runner dispatches mouse release. Click to document response uses the browser's document-response event for the final document. As reported by the browser, a reused prefetch can have zero for a navigation response milestone. Measurements outside the observation window or missing from the browser remain unavailable. The published report includes per-pair observations and the median of the paired enabled-minus-disabled deltas. Live-site results are headless measurements and reflect the tested builds, pages and network conditions.
+The Chrome control disables page preloading and the Firefox control disables speculation rules. Firefox runs without Gecko logging. Each accepted pair loads the same entry and final page via the same link, receives HTTP 200, and has an observed prefetch attempt in the enabled arm. Pairs with control prefetch or prerender are excluded. The report summarizes all comparable pairs, with separate groups for observed reuse, attempts with no reuse reported, and unknown reuse.
+
+Response start, response end, FCP, LCP, DOMContentLoaded and load are measured relative to navigation start. LCP is the latest observed candidate within the configured window. Click metrics start at the trusted click event on the entry page, which reports `performance.timeOrigin + event.timeStamp` through a CDP binding or a BiDi channel, and end at the new document's `timeOrigin` plus the milestone. Both ends use the browser clock, so the automation's input latency is excluded. As reported by the browser, a reused prefetch can have zero for a navigation response milestone. Measurements outside the observation window or missing from the browser remain unavailable. The published report includes per-pair observations, the median of the paired enabled-minus-disabled deltas, and a sign-test 95% interval for that median once a group has six pairs. Live-site results are headless measurements and reflect the tested builds, pages and network conditions.
 
 ## Output format
 

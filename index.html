@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=timing-intervals">
-  <script type="module" src="dashboard.js?v=timing-intervals"></script>
+  <link rel="stylesheet" href="styles.css?v=timing-sites">
+  <script type="module" src="dashboard.js?v=timing-sites"></script>
 </head>
 <body>
   <header class="topbar">
@@ -167,13 +167,6 @@
           <p id="timing-status" role="status" class="muted"></p>
           <div id="timing-results" class="scope-card" hidden>
             <div class="timing-controls">
-              <label>Browser
-                <select id="timing-browser">
-                  <option value="">Both browsers</option>
-                  <option value="chrome">Chrome</option>
-                  <option value="firefox">Firefox Nightly</option>
-                </select>
-              </label>
               <label>Metric<select id="timing-metric"></select></label>
               <label>Prefetch<select id="timing-group"></select></label>
               <label>Hover
@@ -182,26 +175,22 @@
                 </select>
               </label>
             </div>
-            <p id="timing-interpretation" class="muted"><span id="timing-browser-method"></span> Positive deltas mean slower with prefetch enabled. Delta color requires a 95% interval that excludes zero and no deadline misses for that metric. Intervals need at least six pairs. Milestones past the measurement window are counted beside each pair count. Rows are sorted by median paired delta.</p>
-            <div class="comparison-scroll" role="region" aria-label="Timing comparison results" tabindex="0">
-              <table class="comparison-table timing-table">
+            <p id="timing-interpretation" class="muted"><span id="timing-browser-method"></span> Select a site for the side-by-side timings.</p>
+            <div class="comparison-scroll">
+              <table class="timing-table">
                 <thead>
                   <tr>
-                    <th scope="col">Site and navigation</th>
+                    <th scope="col">Site</th>
                     <th scope="col">Browser</th>
-                    <th scope="col">Hover (ms)</th>
-                    <th scope="col">Enabled median (ms)</th>
-                    <th scope="col">Disabled median (ms)</th>
-                    <th scope="col">Median paired delta (ms)</th>
-                    <th scope="col">95% interval (ms)</th>
-                    <th scope="col">Samples</th>
                   </tr>
                 </thead>
                 <tbody id="timing-rows"></tbody>
               </table>
+              <p id="timing-empty" class="muted" hidden>No sites match these timing filters.</p>
             </div>
             <details class="inventory">
               <summary>Measurement method</summary>
+              <p class="inventory-search">Positive deltas mean slower with prefetch enabled. Delta color requires a 95% interval that excludes zero and no deadline misses. Intervals need at least six pairs. Deadline misses are listed beside each sample count.</p>
               <p class="inventory-search" id="timing-method"></p>
             </details>
           </div>

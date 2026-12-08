@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=navigation-timings">
-  <script type="module" src="dashboard.js?v=navigation-timings"></script>
+  <link rel="stylesheet" href="styles.css?v=appearance-toggle">
+  <script type="module" src="dashboard.js?v=appearance-toggle"></script>
 </head>
 <body>
   <header class="topbar">
@@ -21,11 +21,15 @@
     </nav>
     <div class="run-controls">
       <label><span class="sr-only">Crawl run</span><select id="run-picker" disabled></select></label>
-      <label><span class="sr-only">Appearance</span><select id="theme-picker">
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select></label>
+      <button class="glass theme-control" id="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false">
+        <svg class="theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2.75v2m0 14.5v2m9.25-9.25h-2m-14.5 0h-2m15.8-6.55-1.4 1.4m-10.3 10.3-1.4 1.4m13.1 0-1.4-1.4M6.85 6.85l-1.4-1.4"></path>
+        </svg>
+        <svg class="theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20.75 15.15A9 9 0 0 1 8.85 3.25a9 9 0 1 0 11.9 11.9Z"></path>
+        </svg>
+      </button>
     </div>
   </header>
   <main id="main">
@@ -162,38 +166,38 @@
               <h1 id="timings-title">Live-site navigation timings</h1>
               <p id="timing-run-meta"></p>
             </div>
-            <a id="timing-download" class="glass" href="timing-report.json?v=navigation-timings" hidden>Timing JSON</a>
+            <a id="timing-download" class="glass" href="timing-report.json?v=timing-intervals" hidden>Timing JSON</a>
           </div>
           <p id="timing-status" role="status" class="muted"></p>
           <div id="timing-results" class="scope-card" hidden>
             <div class="timing-controls">
-              <label>Browser
-                <select id="timing-browser">
-                  <option value="">Both browsers</option>
-                  <option value="chrome">Chrome</option>
-                  <option value="firefox">Firefox Nightly</option>
+              <label>Metric<select id="timing-metric"></select></label>
+              <label>Prefetch<select id="timing-group"></select></label>
+              <label>Result<select id="timing-result"><option value="">All results</option></select></label>
+              <label>Hover
+                <select id="timing-hover">
+                  <option value="">All hover times</option>
                 </select>
               </label>
-              <label>Metric<select id="timing-metric"></select></label>
             </div>
-            <p id="timing-interpretation" class="muted">Positive deltas mean slower with prefetch enabled. Rows are sorted by median paired delta.</p>
-            <div class="comparison-scroll" role="region" aria-label="Timing comparison results" tabindex="0">
-              <table class="comparison-table timing-table">
+            <p id="timing-interpretation" class="muted"></p>
+            <div class="comparison-scroll">
+              <table class="timing-table" id="timing-table">
                 <thead>
                   <tr>
-                    <th scope="col">Site and navigation</th>
+                    <th scope="col">Site / navigation</th>
+                    <th scope="col" class="chrome-metric">Chrome <span class="timing-unit">(ms)</span></th>
+                    <th scope="col" class="firefox-metric">Firefox Nightly <span class="timing-unit">(ms)</span></th>
+                    <th scope="col">Gap <span class="timing-unit">(ms)</span> <small>Nightly − Chrome</small></th>
                     <th scope="col">Browser</th>
-                    <th scope="col">Enabled median (ms)</th>
-                    <th scope="col">Disabled median (ms)</th>
-                    <th scope="col">Median paired delta (ms)</th>
-                    <th scope="col">Samples</th>
                   </tr>
                 </thead>
-                <tbody id="timing-rows"></tbody>
               </table>
+              <p id="timing-empty" class="muted" hidden>No sites match these timing filters.</p>
             </div>
             <details class="inventory">
               <summary>Measurement method</summary>
+              <p class="inventory-search">Browser gaps subtract the displayed Chrome median from the displayed Nightly median. Percentages use the Chrome median as the baseline. In the expanded evidence, positive paired deltas mean slower with prefetch enabled. Paired delta color requires a 95% interval that excludes zero and no deadline misses. Intervals need at least six pairs. Deadline misses are listed beside each sample count.</p>
               <p class="inventory-search" id="timing-method"></p>
             </details>
           </div>

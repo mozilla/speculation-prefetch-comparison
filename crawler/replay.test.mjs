@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {classifyActivation, firefoxRedirectDiagnostic, observedNavigation, scope, selectCandidates} from './replay.mjs';
+import {runInNewContext} from 'node:vm';
+import {classifyActivation, firefoxRedirectDiagnostic, observedNavigation, performanceSnapshot, scope, selectCandidates} from './replay.mjs';
 
 const source='https://www.example.com/';
 const target='https://app.example.com/read';
@@ -71,4 +72,36 @@ test('wait for load before interpreting other delivery types', () => {
     assert.equal(observedNavigation({...timing, loadEventEnd:1}, 1, destinations).state,
       deliveryType == null ? 'unobserved' : 'ordinary');
   }
+});
+
+function timingSnapshot(navigation, readyState, supportedEntryTypes) {
+  return runInNewContext('(' + performanceSnapshot + ')(1000, 1)', {
+    location:{href:target},
+    document:{readyState},
+    performance:{
+      timeOrigin:2, now:() => 1100,
+      getEntriesByType:() => [navigation], getEntriesByName:() => [],
+    },
+    PerformanceObserver:{supportedEntryTypes},
+  });
+}
+
+test('reject an inverted response end even when response start missed the cutoff', () => {
+  const result = timingSnapshot({
+    responseStart:1050, responseEnd:0, deliveryType:'navigational-prefetch',
+  }, 'complete', []);
+  assert.equal(result.metrics.responseEnd, null);
+  assert.equal(result.navigation.responseEnd, 0);
+  assert.ok(result.late.includes('responseStart'));
+  assert.ok(!result.late.includes('responseEnd'));
+  assert.ok(!result.late.includes('fcp'));
+});
+
+test('count a pending response body and supported paint as window misses', () => {
+  const result = timingSnapshot({
+    responseStart:10, responseEnd:0, deliveryType:'',
+  }, 'loading', ['paint']);
+  assert.equal(result.metrics.responseEnd, null);
+  assert.ok(result.late.includes('responseEnd'));
+  assert.ok(result.late.includes('fcp'));
 });

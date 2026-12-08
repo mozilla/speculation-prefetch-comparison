@@ -428,7 +428,7 @@ export async function replay(entry, browsers, dwellMs, raw) {
   }
 }
 
-function performanceSnapshot(windowMs, previous) {
+export function performanceSnapshot(windowMs, previous) {
   if (performance.timeOrigin === previous) return null;
   const navigation = performance.getEntriesByType('navigation')[0];
   if (!navigation) return null;
@@ -445,70 +445,75 @@ function performanceSnapshot(windowMs, previous) {
     observers.readLcp = () => record(observers.lcp.takeRecords());
   }
   observers.readLcp?.();
-  const reached = value => Number.isFinite(value) && value > 0 && value <= windowMs ? value : null;
-  const responseTime = value => {
-    if (value > 0) return reached(value);
+  const late = [];
+  const reached = (key, value) => {
+    if (value > 0 && value <= windowMs) return value;
+    late.push(key);
+    return null;
+  };
+  const responseTime = (key, value) => {
+    if (value > 0) return reached(key, value);
     return value === 0 && navigation.deliveryType === 'navigational-prefetch' &&
       document.readyState !== 'loading' ? 0 : null;
   };
-  const fcp = performance.getEntriesByName('first-contentful-paint','paint')[0];
+  const fcpSupported = supported.includes('paint');
+  const fcp = fcpSupported ? performance.getEntriesByName('first-contentful-paint','paint')[0] : null;
+  const lcpSupported = supported.includes('largest-contentful-paint');
+  const {responseStart, responseEnd} = navigation;
+  const bodyPending = responseStart > 0 && responseEnd === 0 &&
+    navigation.deliveryType !== 'navigational-prefetch' && document.readyState === 'loading';
+  if (bodyPending) late.push('responseEnd');
   return {
     url:location.href, timeOrigin:performance.timeOrigin, elapsed:performance.now(),
     deliveryType:navigation.deliveryType ?? null, status:navigation.responseStatus,
     prerendered:navigation.activationStart > 0,
     metrics:{
-      responseStart:responseTime(navigation.responseStart), responseEnd:responseTime(navigation.responseEnd),
-      fcp:reached(fcp?.startTime), lcp:reached(observers.lcpTime),
-      domContentLoaded:reached(navigation.domContentLoadedEventEnd), load:reached(navigation.loadEventEnd),
+      responseStart:responseTime('responseStart', responseStart),
+      responseEnd:responseEnd >= responseStart ? responseTime('responseEnd', responseEnd) : null,
+      fcp:fcpSupported ? reached('fcp', fcp?.startTime) : null,
+      lcp:lcpSupported ? reached('lcp', observers.lcpTime) : null,
+      domContentLoaded:reached('domContentLoaded', navigation.domContentLoadedEventEnd), load:reached('load', navigation.loadEventEnd),
     },
-    lcpSupported:supported.includes('largest-contentful-paint'),
+    late, navigation:{responseStart, responseEnd},
+    lcpSupported,
   };
 }
 
-function documentResponseAt(events, finalUrl, frame) {
-  if (!frame) {
-    return events.findLast(({method, params:p}) => method === 'network.responseStarted' &&
-      p.navigation && p.request.destination === 'document' && clean(p.response.url) === finalUrl)?.params.timestamp;
-  }
-  const response = events.findLast(({method, params:p}) => method === 'Network.responseReceived' &&
-    p.type === 'Document' && p.frameId === frame && clean(p.response.url) === finalUrl)?.params;
-  if (!response) return;
-  const request = events.findLast(({method, params:p}) => method === 'Network.requestWillBeSent' &&
-    p.requestId === response.requestId && p.loaderId === response.loaderId && clean(p.request.url) === finalUrl)?.params;
-  if (request) return (request.wallTime + response.timestamp - request.timestamp) * 1000;
-}
-
-export async function measureNavigation(entry, browser, dwellMs, windowMs) {
+export async function measureNavigation(entry, browser, hoverMs, pressMs, windowMs) {
   const page = await tab(browser);
   try {
-    const frame = await page.mainFrame?.();
     const source = await load(page, entry.url, browser.engine);
     if (source.status !== 200) return {status:'entry-unavailable'};
     if (!isSafeTarget(entry.target)) return {status:'target-unavailable'};
-    const candidate = source.links.find(([url]) => clean(url) === entry.target);
-    if (!candidate) return {status:'link-unavailable'};
-    const label = candidate[1];
-    const points = [JSON.parse(await page.evaluate(hitTest(entry.target, label)))];
-    if (!points[0] || !await prepareClick([page], entry.target, label, points)) return {status:'link-unavailable'};
-    const [point] = points;
+    const labels = new Set(source.links.filter(([url]) => clean(url) === entry.target).map(([,label]) => label));
+    let label;
+    for (const candidate of labels) {
+      if (JSON.parse(await page.evaluate(hitTest(entry.target, candidate)))) {
+        label = candidate;
+        break;
+      }
+    }
+    if (label == null) return {status:'link-unavailable'};
+    await wait(400);
+    const point = JSON.parse(await page.evaluate(hitTest(entry.target, label)));
+    if (!point) return {status:'link-unavailable'};
+    await page.watchClick();
+    await page.input('move', point.x, point.y);
+    await wait(hoverMs);
     await page.input('down', point.x, point.y);
-    await wait(dwellMs);
-    const before = JSON.parse(await page.evaluate(navigationTiming));
-    if (before?.timeOrigin !== source.timeOrigin) return {status:'entry-changed'};
-    const release = Date.now();
+    await wait(pressMs);
     await page.input('up', point.x, point.y);
-    const deadline = release + 16000 + windowMs;
+    const deadline = Date.now() + 16000 + windowMs;
     while (Date.now() < deadline) {
       try {
         const result = JSON.parse(await page.evaluate(
           'JSON.stringify((' + performanceSnapshot + ')(' + windowMs + ',' + source.timeOrigin + '))'));
         const url = clean(result?.url);
         if (url && result.elapsed >= windowMs) {
-          const beforeNavigation = result.timeOrigin - release;
-          const clickToFcp = beforeNavigation >= 0 && Number.isFinite(result.metrics.fcp)
-            ? beforeNavigation + result.metrics.fcp : null;
-          const responseAt = documentResponseAt(page.events, url, frame);
-          const clickToResponseStart = responseAt >= release ? responseAt - release : null;
+          const click = page.clicks()[0];
+          if (!click?.trusted || clean(click.href) !== entry.target) return {status:'click-missed'};
+          const toNavigation = result.timeOrigin - click.at;
+          const fromClick = value => toNavigation >= 0 && Number.isFinite(value) ? toNavigation + value : null;
           const chrome = browser.engine === 'chrome';
           const prefetch = chrome ? chromeEvidence(page.events, entry.target) : firefoxEvidence(page.events, entry.target);
           const speculated = chrome ? prefetch.timeline.some(event => ['Running','Ready','Success'].includes(event.status))
@@ -516,8 +521,12 @@ export async function measureNavigation(entry, browser, dwellMs, windowMs) {
           return {
             status:'measured', source:source.url, label, url, deliveryType:result.deliveryType,
             http:result.status, prerendered:result.prerendered, lcpSupported:result.lcpSupported,
-            prefetch:prefetch.outcome, speculated,
-            metrics:{...result.metrics, clickToResponseStart, clickToFcp},
+            prefetch:prefetch.outcome, speculated, navigation:result.navigation,
+            late:[...result.late, ...Object.entries({responseStart:'clickToResponseStart', fcp:'clickToFcp', lcp:'clickToLcp'})
+              .flatMap(([page, click]) => result.late.includes(page) ? [click] : [])],
+            metrics:{...result.metrics, clickToNavigationStart:toNavigation >= 0 ? toNavigation : null,
+              clickToResponseStart:fromClick(result.metrics.responseStart),
+              clickToFcp:fromClick(result.metrics.fcp), clickToLcp:fromClick(result.metrics.lcp)},
           };
         }
       } catch {}

@@ -1,18 +1,27 @@
-import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, overviewFinding, rejectedRedirect, reportScope, reuseDifference, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=navigation-timings';
+import {reuseGroup, reuseGroups} from './crawler/timing-report.mjs?v=timing-intervals';
+import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, overviewFinding, rejectedRedirect, reportScope, reuseDifference, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=timing-intervals';
 
 (async () => {
   const byId = id => document.getElementById(id);
-  const themePicker = byId('theme-picker');
+  const themeToggle = byId('theme-toggle');
+  const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const isDarkTheme = () => root.dataset.theme ? root.dataset.theme === 'dark' : systemTheme.matches;
+  function updateThemeToggle() {
+    const dark = isDarkTheme();
+    themeToggle.setAttribute('aria-pressed', String(dark));
+    themeToggle.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+  }
   let storedTheme;
   try { storedTheme = localStorage.getItem('prefetch-theme'); } catch {}
-  if (['light', 'dark'].includes(storedTheme)) {
-    themePicker.value = storedTheme;
-    document.documentElement.dataset.theme = storedTheme;
-  }
-  themePicker.addEventListener('change', () => {
-    const theme = themePicker.value;
-    document.documentElement.dataset.theme = theme;
+  if (['light', 'dark'].includes(storedTheme)) root.dataset.theme = storedTheme;
+  updateThemeToggle();
+  systemTheme.addEventListener('change', updateThemeToggle);
+  themeToggle.addEventListener('click', () => {
+    const theme = isDarkTheme() ? 'light' : 'dark';
+    root.dataset.theme = theme;
     try { localStorage.setItem('prefetch-theme', theme); } catch {}
+    updateThemeToggle();
   });
   async function readJson(url) {
     const response = await fetch(url, {cache: url.startsWith('runs/index.json') ? 'no-cache' : 'default'});
@@ -778,36 +787,92 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     }
   }
 
+  const timingBrowsers = {chrome:'Chrome', firefox:'Firefox Nightly'};
+  const timingOutcomes = {
+    chrome:{label:'Chrome faster', tone:'fail'},
+    firefox:{label:'Firefox Nightly is faster', tone:'both'},
+    tie:{label:'Tie', tone:'neutral'},
+    unavailable:{label:'No comparable timing', tone:'neutral'},
+  };
   let timingReportRequest;
   function showTimingReport() {
     if (timingReportRequest) return;
     byId('timing-status').textContent = 'Loading timing results…';
-    timingReportRequest = readJson('timing-report.json?v=navigation-timings').then(report => {
+    timingReportRequest = readJson('timing-report.json?v=timing-intervals').then(report => {
       const date = new Intl.DateTimeFormat('en', {dateStyle:'medium', timeZone:'America/Toronto'}).format(new Date(report.completedAt));
       byId('timing-run-meta').textContent = date + ' · ' + report.builds.chrome.version
         + ' · Firefox Nightly ' + report.builds.firefox.version + ' (' + report.builds.firefox.id + ')';
-      byId('timing-method').textContent = 'Each browser ran the same link with speculation enabled and disabled in alternating order, using fresh browser contexts. '
+      const legacy = !report.groups;
+      if (legacy) {
+        report.groups = {all: reuseGroups.all};
+        report.hoverMs = [];
+        for (const row of report.results) row.summary = {all: row.summary};
+      }
+      byId('timing-method').textContent = legacy ? 'Each browser ran the same link with speculation enabled and disabled in alternating order, using fresh browser contexts. '
         + 'The Chrome control disables page preloading. The Nightly control disables speculation rules. '
         + 'Page timings start at navigation start. Click metrics start when the crawler dispatches mouse release, and click to document response uses browser network events. '
         + 'LCP is the last recorded candidate within ' + report.windowMs / 1000 + ' seconds of navigation. '
         + 'Pairs require the same entry, link and final URL, HTTP 200, an observed enabled-arm prefetch, and no control-arm prefetch or prerender. '
         + 'Summary values are medians of eligible samples. Deltas are the median of individual pair differences. Gaps indicate unavailable measurements. '
-        + 'These headless live-site measurements can vary between replays.';
+        + 'These headless live-site measurements can vary between replays.'
+        : 'Each browser ran the same link with speculation enabled and disabled in fresh browser contexts. '
+        + 'A discarded warm-up pair precedes ' + report.rounds + ' rounds per link, which alternate the arm that runs first. '
+        + 'The pointer rests on the link for the listed hover time, then presses for ' + report.pressMs + ' ms before release. '
+        + 'The Chrome control disables page preloading. The Nightly control disables speculation rules. Nightly runs without Gecko logging. '
+        + 'Page timings start at navigation start. Click metrics start at the trusted click event on the entry page and use the browser clock. '
+        + 'LCP is the last recorded candidate within ' + report.windowMs / 1000 + ' seconds of navigation. '
+        + 'Pairs require the same entry, link and final URL, HTTP 200, an observed enabled-arm prefetch, and no control-arm prefetch or prerender. '
+        + 'The default view includes every comparable attempt. The reuse breakdown follows the delivery type reported by the enabled navigation. '
+        + 'Summary values are medians of pairs with both milestones inside the window. Deltas are the median of individual pair differences, with a sign-test 95% interval from six pairs. '
+        + 'Milestones that had not occurred by the end of the window are counted per arm beside the pair count. '
+        + 'Response end values earlier than response start are excluded and kept in the raw navigation reading. '
+        + 'Other gaps indicate unavailable measurements. These headless live-site measurements can vary between replays.';
       const metric = byId('timing-metric');
-      for (const [id, label] of Object.entries(report.metrics)) {
+      const group = byId('timing-group');
+      const hover = byId('timing-hover');
+      const result = byId('timing-result');
+      const table = byId('timing-table');
+      const options = (select, entries) => select.append(...entries.map(([value, label]) => {
         const option = el('option', label);
-        option.value = id;
-        metric.append(option);
+        option.value = value;
+        return option;
+      }));
+      options(metric, Object.entries(report.metrics));
+      options(group, Object.entries(report.groups));
+      options(hover, report.hoverMs.map(value => [value, number(value) + ' ms']));
+      options(result, Object.entries(timingOutcomes).map(([value, {label}]) => [value, label]));
+      hover.closest('label').hidden = legacy;
+      if (legacy && report.metrics.responseStart) metric.value = 'responseStart';
+      const casesBySite = new Map();
+      for (const row of report.results) {
+        const site = siteKey(row.url);
+        if (!casesBySite.has(site)) casesBySite.set(site, new Map());
+        const cases = casesBySite.get(site);
+        const key = JSON.stringify([row.url, row.target, row.hoverMs]);
+        if (!cases.has(key)) cases.set(key, {url:row.url, target:row.target, hoverMs:row.hoverMs, chrome:[], firefox:[]});
+        cases.get(key)[row.engine].push(row);
       }
+      const sortedSites = [...casesBySite].sort(([a], [b]) => a.localeCompare(b));
+      const expanded = new Set();
       const renderTimings = () => {
-        const browser = byId('timing-browser').value;
         const key = metric.value;
-        const rows = report.results.filter(row => !browser || row.engine === browser)
-          .sort((a,b) => (b.summary[key].delta ?? -Infinity) - (a.summary[key].delta ?? -Infinity));
-        byId('timing-rows').replaceChildren(...rows.map(row => timingRow(row, key, report.rounds)));
+        const comparisonsAvailable = !legacy || !key.startsWith('click');
+        byId('timing-interpretation').textContent = comparisonsAvailable
+          ? 'Prefetch-enabled medians. Expand a site for its navigation comparisons and samples.'
+          : 'The original click metrics include automation input latency. Select a navigation-start metric to compare browsers.';
+        const selection = {metric:key, group:group.value, comparisonsAvailable};
+        const sections = sortedSites.flatMap(([site, entries], index) => {
+          const cases = [...entries.values()]
+            .filter(entry => !hover.value || entry.hoverMs === Number(hover.value))
+            .map(entry => timingCaseSummary(entry, selection))
+            .filter(comparison => !result.value || comparison.outcome === result.value);
+          return cases.length ? timingSiteSections(site, cases, index, report, selection, expanded) : [];
+        });
+        table.replaceChildren(table.tHead, ...sections);
+        table.hidden = sections.length === 0;
+        byId('timing-empty').hidden = sections.length > 0;
       };
-      byId('timing-browser').addEventListener('change', renderTimings);
-      metric.addEventListener('change', renderTimings);
+      for (const select of [metric, group, hover, result]) select.addEventListener('change', renderTimings);
       renderTimings();
       byId('timing-status').textContent = '';
       byId('timing-download').hidden = false;
@@ -819,21 +884,182 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     });
   }
 
+  const roundTiming = value => Math.round(value * 10) / 10;
   function timingValue(value, delta = false) {
     if (!Number.isFinite(value)) return '—';
-    const rounded = Math.round(value);
+    const rounded = roundTiming(value) || 0;
     return (delta && rounded > 0 ? '+' : '') + number(rounded);
   }
 
-  function timingRow(result, metric, rounds) {
-    const row = el('tr');
-    const site = el('th');
-    site.scope = 'row';
-    site.append(urlLink(result.url), el('p', trim(result.target), 'row-target'));
-    const summary = result.summary[metric];
+  function comparableTimingPairs(result, group) {
+    return result.pairs.filter(pair => pair.status === 'Comparable' && (group === 'all' || reuseGroup(pair) === group));
+  }
+
+  function timingCaseSummary(entry, {metric, group, comparisonsAvailable}) {
+    const results = Object.keys(timingBrowsers).map(engine => entry[engine].length === 1 ? entry[engine][0] : null);
+    const summaries = results.map(result => result?.summary[group][metric]);
+    const medians = summaries.map(summary => Number.isFinite(summary?.on) ? roundTiming(summary.on) : null);
+    const comparison = {entry, medians, outcome:'unavailable'};
+    if (!comparisonsAvailable || medians.includes(null) ||
+        summaries.some(summary => summary.late?.on || summary.late?.off)) return comparison;
+    const destinations = new Set(results.flatMap(result => comparableTimingPairs(result, group)
+      .filter(pair => Number.isFinite(pair.on.metrics[metric]) && Number.isFinite(pair.off.metrics[metric]))
+      .map(pair => pair.on.url)));
+    const [destination] = destinations;
+    if (destinations.size !== 1 || !destination) return comparison;
+    const [chrome, firefox] = medians;
+    return {...comparison, outcome:chrome === firefox ? 'tie' : chrome < firefox ? 'chrome' : 'firefox'};
+  }
+
+  const timingPercent = new Intl.NumberFormat('en', {style:'percent', maximumFractionDigits:1, signDisplay:'exceptZero'});
+  function timingColumns(cases) {
+    const single = cases.length === 1 ? cases[0] : null;
+    const [chrome, firefox] = single?.medians ?? [];
+    const gap = el('td', null, 'timing-gap');
+    const comparable = single && single.outcome !== 'unavailable';
+    const delta = comparable ? firefox - chrome : null;
+    gap.textContent = timingValue(delta, true);
+    if (comparable) {
+      gap.classList.add(timingOutcomes[single.outcome].tone);
+      if (chrome > 0) gap.append(el('small', timingPercent.format(delta / chrome)));
+    }
+    const browser = el('td', null, 'timing-verdict');
+    for (const [key, {label, tone}] of Object.entries(timingOutcomes)) {
+      const count = cases.filter(comparison => comparison.outcome === key).length;
+      if (count) browser.append(el('span', label + (single ? '' : ' · ' + quantity(count, 'case')), 'timing-outcome ' + tone));
+    }
+    return [el('td', timingValue(chrome), 'timing-median'), el('td', timingValue(firefox), 'timing-median'), gap, browser];
+  }
+
+  function timingDisclosure(row, label, content, initialOpen, onToggle) {
+    const heading = el('th');
+    heading.scope = 'row';
+    const toggle = el('button', null, 'timing-toggle');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-controls', content.id);
+    const arrow = el('span', null, 'timing-chevron');
+    arrow.setAttribute('aria-hidden', 'true');
+    toggle.append(arrow, label);
+    heading.append(toggle);
+    const setOpen = open => {
+      content.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      onToggle(open);
+    };
+    setOpen(initialOpen);
+    toggle.addEventListener('click', () => setOpen(content.hidden));
+    row.addEventListener('click', event => {
+      if (!toggle.contains(event.target)) toggle.click();
+    });
+    return heading;
+  }
+
+  function timingSiteSections(site, cases, index, report, selection, expanded) {
+    const overview = el('tbody');
+    const row = el('tr', null, 'timing-site-row');
+    const label = el('span', null, 'timing-label');
+    label.append(el('span', site, 'timing-name'));
+    if (cases.length > 1) label.append(' ', el('small', quantity(cases.length, 'case'), 'timing-case-count'));
+    const details = el('tbody', null, 'timing-site-details');
+    details.id = 'timing-site-details-' + index;
+    const heading = timingDisclosure(row, label, details, expanded.has(site), open => {
+      if (!open) {
+        expanded.delete(site);
+        return;
+      }
+      expanded.add(site);
+      if (details.hasChildNodes()) return;
+      if (cases.length === 1) {
+        const evidence = timingEvidenceRow(details.id + '-evidence');
+        evidence.cells[0].append(timingComparison(cases[0].entry, report, selection));
+        details.append(evidence);
+        return;
+      }
+      details.append(...cases.flatMap((comparison, position) =>
+        timingCaseRows(comparison, details.id + '-' + position, report, selection)));
+    });
+    row.append(heading, ...timingColumns(cases));
+    overview.append(row);
+    return [overview, details];
+  }
+
+  function timingCaseRows(comparison, id, report, selection) {
+    const {entry} = comparison;
+    const row = el('tr', null, 'timing-case-row');
+    const target = siteKey(entry.url) === siteKey(entry.target) ? new URL(entry.target).pathname : trim(entry.target);
+    const label = el('span', null, 'timing-label');
+    label.append(el('span', target, 'timing-name'));
+    if (entry.hoverMs != null) label.append(' ', el('small', number(entry.hoverMs) + ' ms hover', 'muted timing-hover-label'));
+    const evidence = timingEvidenceRow(id + '-evidence');
+    const heading = timingDisclosure(row, label, evidence, false, open => {
+      const cell = evidence.cells[0];
+      if (open && !cell.hasChildNodes()) cell.append(timingComparison(entry, report, selection));
+    });
+    row.append(heading, ...timingColumns([comparison]));
+    return [row, evidence];
+  }
+
+  function timingEvidenceRow(id) {
+    const row = el('tr', null, 'timing-details');
+    row.id = id;
+    const cell = el('td');
+    cell.colSpan = 5;
+    row.append(cell);
+    return row;
+  }
+
+  function timingComparison(entry, report, selection) {
+    const card = el('section', null, 'timing-case');
+    const title = el('h3');
+    title.append(urlLink(entry.target));
+    const context = el('p', null, 'muted timing-context');
+    context.append('From ', urlLink(entry.url));
+    if (entry.hoverMs != null) context.append(' · ' + number(entry.hoverMs) + ' ms hover');
+    card.append(title, context);
+
+    const table = el('table', null, 'timing-pair-table');
+    const header = el('tr');
+    const columns = [['', report.metrics[selection.metric]], ...Object.entries(timingBrowsers)];
+    for (const [key, name] of columns) {
+      const heading = el('th', name, key ? key + '-metric' : '');
+      heading.scope = 'col';
+      header.append(heading);
+    }
+    const head = el('thead');
+    head.append(header);
+    const body = el('tbody');
+    for (const [field, label] of [['on', 'Enabled median (ms)'], ['off', 'Disabled median (ms)'],
+      ['delta', 'Median paired delta (ms)'], ['interval', '95% interval (ms)'], ['samples', 'Samples']]) {
+      const row = el('tr');
+      const heading = el('th', label);
+      heading.scope = 'row';
+      row.append(heading);
+      for (const engine of Object.keys(timingBrowsers)) {
+        const cell = el('td');
+        const results = entry[engine];
+        if (!results.length) cell.textContent = field === 'samples' ? 'No run available' : '—';
+        for (const result of results) cell.append(timingMeasurement(result, field, report, selection));
+        row.append(cell);
+      }
+      body.append(row);
+    }
+    table.append(head, body);
+    card.append(table);
+    return card;
+  }
+
+  function timingMeasurement(result, field, report, {metric, group}) {
+    const summary = result.summary[group][metric];
+    const missedWindow = summary.late?.on || summary.late?.off;
+    if (field !== 'samples') {
+      const interval = Number.isFinite(summary.low) ? timingValue(summary.low, true) + ' to ' + timingValue(summary.high, true) : '—';
+      const tone = missedWindow ? '' : summary.low > 0 ? 'fail' : summary.high < 0 ? 'both' : '';
+      return el('div', field === 'interval' ? interval : timingValue(summary[field], field === 'delta'),
+        field === 'delta' || field === 'interval' ? tone : '');
+    }
     const samples = el('details');
     const list = el('ol', null, 'timing-samples');
-    for (const pair of result.pairs) {
+    for (const pair of group === 'all' ? result.pairs : comparableTimingPairs(result, group)) {
       if (pair.status !== 'Comparable') {
         const state = [pair.on, pair.off].filter(sample => sample.status !== 'measured')
           .map(sample => sample.status.replaceAll('-', ' '));
@@ -843,17 +1069,14 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
       const on = pair.on.metrics[metric];
       const off = pair.off.metrics[metric];
       const delta = Number.isFinite(on) && Number.isFinite(off) ? on - off : null;
-      const reuse = pair.on.deliveryType === 'navigational-prefetch' ? 'Reused' : 'Reuse marker absent';
-      list.append(el('li', 'On ' + timingValue(on) + ' ms · off ' + timingValue(off) + ' ms · Δ '
-        + timingValue(delta, true) + ' ms · ' + reuse));
+      const value = sample => sample.late?.includes(metric) ? '>' + number(report.windowMs) : timingValue(sample.metrics[metric]);
+      list.append(el('li', 'On ' + value(pair.on) + ' ms · off ' + value(pair.off) + ' ms · Δ '
+        + timingValue(delta, true) + ' ms · ' + reuseGroups[reuseGroup(pair)]));
     }
-    samples.append(el('summary', summary.count + ' / ' + rounds + ' pairs'), list);
-    const evidence = el('td');
-    evidence.append(samples);
-    const browser = result.engine === 'chrome' ? 'Chrome' : 'Firefox Nightly';
-    row.append(site, el('td', browser, result.engine + '-metric'), el('td', timingValue(summary.on)),
-      el('td', timingValue(summary.off)), el('td', timingValue(summary.delta, true), summary.delta > 0 ? 'fail' : ''), evidence);
-    return row;
+    const late = missedWindow
+      ? ' · past ' + number(report.windowMs / 1000) + ' s: ' + summary.late.on + ' enabled, ' + summary.late.off + ' disabled' : '';
+    samples.append(el('summary', summary.count + ' / ' + report.rounds + ' pairs' + late), list);
+    return samples;
   }
 
   function uniqueText(values) {

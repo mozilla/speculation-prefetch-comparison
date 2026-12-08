@@ -822,6 +822,8 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
       const metric = byId('timing-metric');
       const group = byId('timing-group');
       const hover = byId('timing-hover');
+      const result = byId('timing-result');
+      const table = byId('timing-table');
       const options = (select, entries) => select.append(...entries.map(([value, label]) => {
         const option = el('option', label);
         option.value = value;
@@ -830,6 +832,7 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
       options(metric, Object.entries(report.metrics));
       options(group, Object.entries(report.groups));
       options(hover, report.hoverMs.map(value => [value, number(value) + ' ms']));
+      options(result, Object.entries(timingOutcomes).map(([value, {label}]) => [value, label]));
       hover.closest('label').hidden = legacy;
       if (legacy && report.metrics.responseStart) metric.value = 'responseStart';
       const casesBySite = new Map();
@@ -846,18 +849,22 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
       const renderTimings = () => {
         const key = metric.value;
         const comparisonsAvailable = !legacy || !key.startsWith('click');
-        byId('timing-browser-method').textContent = comparisonsAvailable
-          ? 'Faster labels compare the prefetch-enabled medians for the same navigation and hover time.'
+        byId('timing-interpretation').textContent = comparisonsAvailable
+          ? 'Prefetch-enabled medians. Expand a site for its navigation comparisons and samples.'
           : 'The original click metrics include automation input latency. Select a navigation-start metric to compare browsers.';
         const selection = {metric:key, group:group.value, comparisonsAvailable};
-        const rows = sortedSites.flatMap(([site, entries], index) => {
-          const cases = [...entries.values()].filter(entry => !hover.value || entry.hoverMs === Number(hover.value));
-          return cases.length ? timingSiteRows(site, cases, index, report, selection, expanded) : [];
+        const sections = sortedSites.flatMap(([site, entries], index) => {
+          const cases = [...entries.values()]
+            .filter(entry => !hover.value || entry.hoverMs === Number(hover.value))
+            .map(entry => timingCaseSummary(entry, selection))
+            .filter(comparison => !result.value || comparison.outcome === result.value);
+          return cases.length ? timingSiteSections(site, cases, index, report, selection, expanded) : [];
         });
-        byId('timing-rows').replaceChildren(...rows);
-        byId('timing-empty').hidden = rows.length > 0;
+        table.replaceChildren(table.tHead, ...sections);
+        table.hidden = sections.length === 0;
+        byId('timing-empty').hidden = sections.length > 0;
       };
-      for (const select of [metric, group, hover]) select.addEventListener('change', renderTimings);
+      for (const select of [metric, group, hover, result]) select.addEventListener('change', renderTimings);
       renderTimings();
       byId('timing-status').textContent = '';
       byId('timing-download').hidden = false;
@@ -869,9 +876,10 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     });
   }
 
+  const roundTiming = value => Math.round(value * 10) / 10;
   function timingValue(value, delta = false) {
     if (!Number.isFinite(value)) return '—';
-    const rounded = Math.round(value);
+    const rounded = roundTiming(value) || 0;
     return (delta && rounded > 0 ? '+' : '') + number(rounded);
   }
 
@@ -879,76 +887,126 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     return result.pairs.filter(pair => pair.status === 'Comparable' && (group === 'all' || reuseGroup(pair) === group));
   }
 
-  function timingOutcome(entry, {metric, group, comparisonsAvailable}) {
-    if (!comparisonsAvailable || entry.chrome.length !== 1 || entry.firefox.length !== 1) return 'unavailable';
-    const results = [entry.chrome[0], entry.firefox[0]];
-    const summaries = results.map(result => result.summary[group][metric]);
-    if (summaries.some(summary => !Number.isFinite(summary.on) || summary.late?.on || summary.late?.off)) return 'unavailable';
+  function timingCaseSummary(entry, {metric, group, comparisonsAvailable}) {
+    const results = Object.keys(timingBrowsers).map(engine => entry[engine].length === 1 ? entry[engine][0] : null);
+    const summaries = results.map(result => result?.summary[group][metric]);
+    const medians = summaries.map(summary => Number.isFinite(summary?.on) ? roundTiming(summary.on) : null);
+    const comparison = {entry, medians, outcome:'unavailable'};
+    if (!comparisonsAvailable || medians.includes(null) ||
+        summaries.some(summary => summary.late?.on || summary.late?.off)) return comparison;
     const destinations = new Set(results.flatMap(result => comparableTimingPairs(result, group)
       .filter(pair => Number.isFinite(pair.on.metrics[metric]) && Number.isFinite(pair.off.metrics[metric]))
       .map(pair => pair.on.url)));
     const [destination] = destinations;
-    if (destinations.size !== 1 || !destination) return 'unavailable';
-    const [chrome, firefox] = summaries.map(summary => Math.round(summary.on));
-    return chrome === firefox ? 'tie' : chrome < firefox ? 'chrome' : 'firefox';
+    if (destinations.size !== 1 || !destination) return comparison;
+    const [chrome, firefox] = medians;
+    return {...comparison, outcome:chrome === firefox ? 'tie' : chrome < firefox ? 'chrome' : 'firefox'};
   }
 
-  function timingSiteRows(site, cases, index, report, selection, expanded) {
-    const row = el('tr', null, 'timing-site-row');
+  const timingPercent = new Intl.NumberFormat('en', {style:'percent', maximumFractionDigits:1, signDisplay:'exceptZero'});
+  function timingColumns(cases) {
+    const single = cases.length === 1 ? cases[0] : null;
+    const [chrome, firefox] = single?.medians ?? [];
+    const gap = el('td', null, 'timing-gap');
+    const comparable = single && single.outcome !== 'unavailable';
+    const delta = comparable ? firefox - chrome : null;
+    gap.textContent = timingValue(delta, true);
+    if (comparable) {
+      gap.classList.add(timingOutcomes[single.outcome].tone);
+      if (chrome > 0) gap.append(el('small', timingPercent.format(delta / chrome)));
+    }
+    const browser = el('td', null, 'timing-verdict');
+    for (const [key, {label, tone}] of Object.entries(timingOutcomes)) {
+      const count = cases.filter(comparison => comparison.outcome === key).length;
+      if (count) browser.append(el('span', label + (single ? '' : ' · ' + quantity(count, 'case')), 'timing-outcome ' + tone));
+    }
+    return [el('td', timingValue(chrome), 'timing-median'), el('td', timingValue(firefox), 'timing-median'), gap, browser];
+  }
+
+  function timingDisclosure(row, label, content, initialOpen, onToggle) {
     const heading = el('th');
     heading.scope = 'row';
-    const toggle = el('button', null, 'timing-site-toggle');
+    const toggle = el('button', null, 'timing-toggle');
     toggle.type = 'button';
-    toggle.id = 'timing-site-' + index;
+    toggle.setAttribute('aria-controls', content.id);
     const arrow = el('span', null, 'timing-chevron');
     arrow.setAttribute('aria-hidden', 'true');
-    toggle.append(arrow, el('span', site));
+    toggle.append(arrow, label);
     heading.append(toggle);
-    const outcomes = cases.map(entry => timingOutcome(entry, selection));
-    const browser = el('td');
-    for (const [key, {label, tone}] of Object.entries(timingOutcomes)) {
-      const count = outcomes.filter(outcome => outcome === key).length;
-      if (count) browser.append(el('span', label + (cases.length > 1 ? ' · ' + quantity(count, 'case') : ''), 'timing-outcome ' + tone));
-    }
-    row.append(heading, browser);
-
-    const details = el('tr', null, 'timing-details');
-    const cell = el('td');
-    cell.colSpan = 2;
-    const panel = el('div', null, 'timing-cases');
-    panel.id = 'timing-details-' + index;
-    panel.setAttribute('role', 'region');
-    panel.setAttribute('aria-labelledby', toggle.id);
-    toggle.setAttribute('aria-controls', panel.id);
-    cell.append(panel);
-    details.append(cell);
     const setOpen = open => {
-      details.hidden = !open;
+      content.hidden = !open;
       toggle.setAttribute('aria-expanded', String(open));
+      onToggle(open);
+    };
+    setOpen(initialOpen);
+    toggle.addEventListener('click', () => setOpen(content.hidden));
+    row.addEventListener('click', event => {
+      if (!toggle.contains(event.target)) toggle.click();
+    });
+    return heading;
+  }
+
+  function timingSiteSections(site, cases, index, report, selection, expanded) {
+    const overview = el('tbody');
+    const row = el('tr', null, 'timing-site-row');
+    const label = el('span', null, 'timing-label');
+    label.append(el('span', site, 'timing-name'));
+    if (cases.length > 1) label.append(' ', el('small', quantity(cases.length, 'case'), 'timing-case-count'));
+    const details = el('tbody', null, 'timing-site-details');
+    details.id = 'timing-site-details-' + index;
+    const heading = timingDisclosure(row, label, details, expanded.has(site), open => {
       if (!open) {
         expanded.delete(site);
         return;
       }
       expanded.add(site);
-      if (!panel.hasChildNodes()) panel.append(...cases.map((entry, i) => timingComparison(entry, outcomes[i], report, selection)));
-    };
-    setOpen(expanded.has(site));
-    toggle.addEventListener('click', () => setOpen(details.hidden));
-    row.addEventListener('click', event => {
-      if (!toggle.contains(event.target)) toggle.click();
+      if (details.hasChildNodes()) return;
+      if (cases.length === 1) {
+        const evidence = timingEvidenceRow(details.id + '-evidence');
+        evidence.cells[0].append(timingComparison(cases[0].entry, report, selection));
+        details.append(evidence);
+        return;
+      }
+      details.append(...cases.flatMap((comparison, position) =>
+        timingCaseRows(comparison, details.id + '-' + position, report, selection)));
     });
-    return [row, details];
+    row.append(heading, ...timingColumns(cases));
+    overview.append(row);
+    return [overview, details];
   }
 
-  function timingComparison(entry, outcome, report, selection) {
+  function timingCaseRows(comparison, id, report, selection) {
+    const {entry} = comparison;
+    const row = el('tr', null, 'timing-case-row');
+    const target = siteKey(entry.url) === siteKey(entry.target) ? new URL(entry.target).pathname : trim(entry.target);
+    const label = el('span', null, 'timing-label');
+    label.append(el('span', target, 'timing-name'));
+    if (entry.hoverMs != null) label.append(' ', el('small', number(entry.hoverMs) + ' ms hover', 'muted timing-hover-label'));
+    const evidence = timingEvidenceRow(id + '-evidence');
+    const heading = timingDisclosure(row, label, evidence, false, open => {
+      const cell = evidence.cells[0];
+      if (open && !cell.hasChildNodes()) cell.append(timingComparison(entry, report, selection));
+    });
+    row.append(heading, ...timingColumns([comparison]));
+    return [row, evidence];
+  }
+
+  function timingEvidenceRow(id) {
+    const row = el('tr', null, 'timing-details');
+    row.id = id;
+    const cell = el('td');
+    cell.colSpan = 5;
+    row.append(cell);
+    return row;
+  }
+
+  function timingComparison(entry, report, selection) {
     const card = el('section', null, 'timing-case');
     const title = el('h3');
     title.append(urlLink(entry.target));
     const context = el('p', null, 'muted timing-context');
     context.append('From ', urlLink(entry.url));
     if (entry.hoverMs != null) context.append(' · ' + number(entry.hoverMs) + ' ms hover');
-    const {label, tone} = timingOutcomes[outcome];
-    context.append(' · ', el('span', label, 'timing-outcome ' + tone));
     card.append(title, context);
 
     const table = el('table', null, 'timing-pair-table');

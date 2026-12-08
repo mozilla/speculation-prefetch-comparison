@@ -363,42 +363,57 @@ thead th, td { color: var(--muted); }
 
 .timing-controls { display: flex; flex-wrap: wrap; gap: .55rem; margin-block-end: .45rem; }
 #timing-interpretation { margin-block-end: .55rem; font-size: .78rem; }
-.timing-table > thead th { border-block-start: 0; color: var(--text); background: var(--inset); }
-.timing-table > thead th:first-child { inline-size: 48%; }
-.timing-site-row { cursor: pointer; }
-.timing-site-row:is(:hover, :focus-within) { background: var(--inset); }
-.timing-site-row > th { padding: .2rem .3rem; }
-.timing-site-toggle {
+.timing-table { table-layout: fixed; }
+.timing-table > thead th { border-block-start: 0; color: var(--status-color, var(--text)); background: var(--inset); }
+.timing-table > thead th:first-child { inline-size: 32%; }
+.timing-table > thead th:nth-child(n+2):nth-child(-n+4) { inline-size: 15%; text-align: end; }
+.timing-table > thead small { display: block; color: var(--muted); font-weight: 400; }
+:is(.timing-site-row, .timing-case-row) { cursor: pointer; }
+:is(.timing-site-row, .timing-case-row):is(:hover, :focus-within) { background: var(--selected); }
+:is(.timing-site-row, .timing-case-row) > :is(th, td) { vertical-align: baseline; }
+:is(.timing-site-row, .timing-case-row) > th { padding-block: .12rem; }
+.timing-site-details { background: var(--inset); }
+.timing-case-row > th { padding-inline-start: 1.4rem; }
+.timing-toggle {
   display: flex;
-  align-items: center;
-  gap: .55rem;
-  padding: .3rem .25rem;
+  align-items: baseline;
+  gap: .5rem;
+  padding: .24rem .15rem;
   max-inline-size: 100%;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
+  box-shadow: none;
   color: var(--link);
   font: 650 .78rem var(--mono);
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
 }
-button.timing-site-toggle:not(:disabled):hover { box-shadow: none; }
-.timing-site-toggle:focus-visible { outline-offset: 0; }
+.timing-case-row .timing-toggle { font-weight: 500; }
+.timing-label { min-inline-size: 0; }
+button.timing-toggle:not(:disabled):hover { box-shadow: none; }
+.timing-toggle:focus-visible { outline-offset: 0; }
 .timing-chevron {
   flex: none;
-  inline-size: .42rem;
-  block-size: .42rem;
+  inline-size: .38rem;
+  block-size: .38rem;
   border-inline-end: 1.5px solid;
   border-block-end: 1.5px solid;
   transform: rotate(-45deg);
 }
-.timing-site-toggle[aria-expanded="true"] .timing-chevron { transform: rotate(45deg); }
+.timing-toggle[aria-expanded="true"] .timing-chevron { transform: rotate(45deg); }
+.timing-case-count, .timing-hover-label { font: .7rem system-ui, sans-serif; }
+.timing-case-count { display: inline-block; margin-inline-start: .25rem; color: var(--muted); }
+.timing-hover-label { display: block; }
+.timing-median, .timing-gap { color: var(--status-color, var(--text)); text-align: end; font-variant-numeric: tabular-nums; }
+.timing-gap:is(.fail, .both) { background: color-mix(in srgb, var(--status-color) 14%, var(--surface)); font-weight: 650; }
+.timing-gap small { display: block; overflow-wrap: anywhere; }
 .timing-outcome { color: var(--status-color); font-weight: 600; }
-.timing-site-row .timing-outcome { display: block; }
-.timing-details > td { padding: .55rem; background: var(--inset); }
-.timing-cases { display: grid; gap: .55rem; }
-.timing-case { min-inline-size: 0; padding: .55rem; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+.timing-verdict { overflow-wrap: anywhere; }
+.timing-verdict .timing-outcome { display: block; }
+.timing-details > td { padding: .45rem .55rem .55rem 1.4rem; }
+.timing-case { min-inline-size: 0; padding: .5rem; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
 .timing-case h3 { font: 650 .8rem var(--mono); overflow-wrap: anywhere; }
 .timing-context { margin-block: .15rem .45rem; }
 .timing-pair-table { table-layout: fixed; }
@@ -457,6 +472,20 @@ button.timing-site-toggle:not(:disabled):hover { box-shadow: none; }
   }
 }
 @media (max-width: 470px) {
+  .timing-table > thead th, :is(.timing-site-row, .timing-case-row) > :is(th, td) { padding-inline: .25rem; }
+  .timing-table > thead th { font-size: .69rem; vertical-align: baseline; }
+  .timing-table > thead th:first-child { inline-size: 32%; }
+  .timing-table > thead th:nth-child(2), .timing-table > thead th:nth-child(3) { inline-size: 16.5%; }
+  .timing-table > thead th:nth-child(4) { inline-size: 13%; }
+  .timing-table > thead small { display: none; }
+  .timing-unit { display: block; }
+  .timing-verdict { font-size: .69rem; }
+  .timing-table .timing-gap { padding-inline: .15rem; }
+  .timing-gap small { font-size: .62rem; }
+  .timing-case-row > th, .timing-details > td { padding-inline-start: .65rem; }
+  .timing-toggle { gap: .28rem; font-size: .72rem; }
+  .timing-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .timing-case-count { display: block; margin-inline-start: 0; }
   .view-nav { display: flex; overflow-x: auto; justify-content: space-between; }
   .view-nav::before { display: none; }
   .view-nav a { flex: none; padding-inline: .4rem; }

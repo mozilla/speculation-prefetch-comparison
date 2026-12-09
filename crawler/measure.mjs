@@ -11,9 +11,14 @@ const {values} = parseArgs({options:{
   window:{type:'string',default:'5000'}, hover:{type:'string'}, press:{type:'string',default:'100'},
   limit:{type:'string'}, screen:{type:'boolean'}, 'screen-threshold':{type:'string'},
   resume:{type:'boolean'}, shard:{type:'string',default:'1/1'}, engine:{type:'string'},
+  'browser-batch':{type:'string'},
 }});
 if (!values.cases || !values.output) throw Error('Provide --cases and --output');
 if (values.engine && !timingEngines.includes(values.engine)) throw Error('Use --engine chrome or --engine firefox');
+const browserBatch = values['browser-batch'] === undefined ? Infinity : Number(values['browser-batch']);
+if (values['browser-batch'] !== undefined && (!Number.isSafeInteger(browserBatch) || browserBatch < 1)) {
+  throw Error('Use a positive browser batch size');
+}
 const rounds = Number(values.rounds ?? (values.screen ? 2 : 10));
 const windowMs = Number(values.window);
 const pressMs = Number(values.press);
@@ -83,9 +88,18 @@ for (const engine of timingEngines) {
     continue;
   }
   if (values.engine && values.engine !== engine) continue;
-  const enabled = await startBrowser(engine, {geckoLog:false});
+  let enabled;
   let disabled;
-  try {
+  let remaining = 0;
+  async function resetBrowsers() {
+    await Promise.allSettled([enabled?.stop(), disabled?.stop()]);
+    enabled = disabled = undefined;
+    remaining = 0;
+  }
+  async function ensureBrowsers() {
+    if (remaining > 0) return;
+    await resetBrowsers();
+    enabled = await startBrowser(engine, {geckoLog:false});
     disabled = await startBrowser(engine, {disableSpeculation:true, geckoLog:false});
     if (enabled.version !== disabled.version || enabled.build.id !== disabled.build.id ||
         enabled.build.revision !== disabled.build.revision) throw Error('Browser builds differ between arms');
@@ -98,34 +112,55 @@ for (const engine of timingEngines) {
     }
     const {id,revision} = enabled.build;
     const build = {version:enabled.version, ...(id && {id}), ...(revision && {revision})};
-    if (priorBuild) assert.deepEqual(build, priorBuild, 'Resume requires the same ' + engine + ' build');
+    const expected = priorBuild ?? builds[engine];
+    if (expected) assert.deepEqual(build, expected, 'Timing requires the same ' + engine + ' build');
     else await writeTimingJSON(buildPath,build);
     builds[engine] = build;
-    const trial = async (entry, order, hoverMs) => {
-      const pair = {first:order[0]};
-      for (const arm of order) {
-        try {
-          pair[arm] = await measureNavigation(entry, arm === 'on' ? enabled : disabled, hoverMs, pressMs, windowMs);
-        } catch (error) {
-          pair[arm] = {status:'replay-error', error:error.message};
-        }
+    remaining = browserBatch;
+  }
+  const trial = async (entry, order, hoverMs) => {
+    const pair = {first:order[0]};
+    for (const arm of order) {
+      try {
+        pair[arm] = await measureNavigation(entry, arm === 'on' ? enabled : disabled, hoverMs, pressMs, windowMs);
+      } catch (error) {
+        pair[arm] = {status:'replay-error', error:error.message};
       }
-      return pair;
-    };
+    }
+    return pair;
+  };
+  async function measureCase(entry) {
+    const warmup = await trial(entry, ['off','on'], hovers.at(-1));
+    console.log(JSON.stringify({engine, entry:entry.url, warmup:true, on:warmup.on.status, off:warmup.off.status}));
+    const series = new Map(hovers.map(hoverMs => [hoverMs, []]));
+    for (let round = 0; round < rounds; round++) {
+      const order = round % 2 ? ['on','off'] : ['off','on'];
+      for (const hoverMs of round % 2 ? [...hovers].reverse() : hovers) {
+        const pair = await trial(entry, order, hoverMs);
+        series.get(hoverMs).push(pair);
+        console.log(JSON.stringify({engine, entry:entry.url, round:round+1, hoverMs,
+          on:pair.on.status, off:pair.off.status, reused:pair.on.deliveryType === 'navigational-prefetch',
+          onPrefetch:pair.on.speculated, offPrefetch:pair.off.speculated, response:[pair.on.http,pair.off.http]}));
+      }
+    }
+    remaining--;
+    return series;
+  }
+  function driverUnresponsive(series) {
+    const pairs = [...series.values()].flat();
+    return ['on','off'].some(arm => pairs.every(pair => /timed out|WebSocket is not open/.test(pair[arm].error ?? '')));
+  }
+  try {
     for (const index of pending) {
       const entry = cases[index];
-      const warmup = await trial(entry, ['off','on'], hovers.at(-1));
-      console.log(JSON.stringify({engine, entry:entry.url, warmup:true, on:warmup.on.status, off:warmup.off.status}));
-      const series = new Map(hovers.map(hoverMs => [hoverMs, []]));
-      for (let round = 0; round < rounds; round++) {
-        const order = round % 2 ? ['on','off'] : ['off','on'];
-        for (const hoverMs of round % 2 ? [...hovers].reverse() : hovers) {
-          const pair = await trial(entry, order, hoverMs);
-          series.get(hoverMs).push(pair);
-          console.log(JSON.stringify({engine, entry:entry.url, round:round+1, hoverMs,
-            on:pair.on.status, off:pair.off.status, reused:pair.on.deliveryType === 'navigational-prefetch',
-            onPrefetch:pair.on.speculated, offPrefetch:pair.off.speculated, response:[pair.on.http,pair.off.http]}));
-        }
+      await ensureBrowsers();
+      let series = await measureCase(entry);
+      if (values['browser-batch'] !== undefined && driverUnresponsive(series)) {
+        console.log('Restarting ' + engine + ' after a replay timeout at case ' + index);
+        await resetBrowsers();
+        await ensureBrowsers();
+        series = await measureCase(entry);
+        if (driverUnresponsive(series)) await resetBrowsers();
       }
       const rows = [...series].map(([hoverMs,pairs]) => ({...entry, caseIndex:index, engine, hoverMs, pairs}));
       const timestamp = new Date().toISOString();
@@ -135,7 +170,7 @@ for (const engine of timingEngines) {
       console.log(JSON.stringify({engine, entry:entry.url, completedCases:saved.size, plannedCases:indices.length}));
     }
   } finally {
-    await Promise.allSettled([enabled.stop(), disabled?.stop()]);
+    await resetBrowsers();
   }
   results.push(...indices.flatMap(index => saved.get(index)));
 }

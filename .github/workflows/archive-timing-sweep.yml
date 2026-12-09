@@ -1,8 +1,8 @@
-name: Archive timing sweep
+name: Archive timing replay recovery
 on:
   push:
     branches:
-      - codex/timing-archive-retry
+      - codex/timing-archive-replay-recovery
 
 permissions:
   contents: read
@@ -12,9 +12,20 @@ jobs:
     runs-on: ubuntu-22.04
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      total: ${{ steps.plan.outputs.total }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - id: plan
-        run: echo 'shards=[1,2,3,4,5,6,7,9,10,11,14,15,16,17,20,21,26,27,28,29,30,32,33,34,36,37,38,41,43,44,46,48]' >> "$GITHUB_OUTPUT"
+        run: |
+          node - <<'JS' >> "$GITHUB_OUTPUT"
+          const {length} = require('./.github/timing-archive-cases.json');
+          if (!length) throw Error('No cases to retry');
+          const count = Math.min(64, Math.ceil(length / 24));
+          console.log('total=' + count);
+          console.log('shards=' + JSON.stringify(Array.from({length:count}, (_, i) => i + 1)));
+          JS
 
   screen:
     name: Timing shard ${{ matrix.shard }}
@@ -23,7 +34,7 @@ jobs:
     timeout-minutes: 210
     strategy:
       fail-fast: false
-      max-parallel: 48
+      max-parallel: 64
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
@@ -46,19 +57,19 @@ jobs:
           printf 'FIREFOX_BIN=%s\n' "$PWD/.work/browsers/firefox/firefox" >> "$GITHUB_ENV"
       - name: Run the Firefox timing phase
         env:
-          SHARD: ${{ matrix.shard }}
+          SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.total }}
         shell: bash
         run: |
           set -euo pipefail
           npm ci --prefix crawler
-          node crawler/measure.mjs --screen --cases .github/timing-archive-cases.json --shard "$SHARD/48" --output .work/screen.json --engine firefox
+          node crawler/measure.mjs --screen --cases .github/timing-archive-cases.json --shard "$SHARD" --output .work/screen.json --engine firefox --browser-batch 6
       - name: Run the Chrome timing phase and export
         env:
-          SHARD: ${{ matrix.shard }}
+          SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.total }}
         shell: bash
         run: |
           set -euo pipefail
-          node crawler/measure.mjs --screen --cases .github/timing-archive-cases.json --shard "$SHARD/48" --output .work/screen.json --engine chrome --resume
+          node crawler/measure.mjs --screen --cases .github/timing-archive-cases.json --shard "$SHARD" --output .work/screen.json --engine chrome --resume
           node crawler/export-timing-screen-shard.mjs .work/screen.json .work/public-screen.json
       - uses: actions/upload-artifact@v4
         with:

@@ -8,10 +8,24 @@ permissions:
   contents: read
 
 jobs:
-  screen:
-    name: Timing smoke test
+  plan:
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - id: plan
+        run: node -p '"shards=" + JSON.stringify(Array.from({length:48}, (_, index) => index + 1))' >> "$GITHUB_OUTPUT"
+
+  screen:
+    name: Timing shard ${{ matrix.shard }}
+    needs: plan
+    runs-on: ubuntu-22.04
+    timeout-minutes: 210
+    strategy:
+      fail-fast: false
+      max-parallel: 48
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,30 +44,20 @@ jobs:
           tar -xJf .work/browsers/firefox.tar.xz -C .work/browsers
           printf 'CHROME_BIN=%s\n' "$PWD/.work/browsers/chrome-linux64/chrome" >> "$GITHUB_ENV"
           printf 'FIREFOX_BIN=%s\n' "$PWD/.work/browsers/firefox/firefox" >> "$GITHUB_ENV"
-      - name: Smoke test the timing runner
+      - name: Run the two-round timing screen
+        env:
+          SHARD: ${{ matrix.shard }}
         shell: bash
         run: |
           set -euo pipefail
           npm ci --prefix crawler
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import {readFileSync,writeFileSync} from 'node:fs';
-          const report = JSON.parse(readFileSync('runs/2026-12-09-http-archive/report.json','utf8'));
-          const selected = new Set(['9to5mac.com','hackaday.com']);
-          const cases = report.targets.filter(row=>selected.has(new URL(row.site).hostname.replace(/^www\./,'')))
-            .map(row=>({url:row.site,target:row.url}));
-          assert.equal(cases.length,2);
-          writeFileSync('.work/smoke-cases.json',JSON.stringify(cases));
-          JS
-          node crawler/measure.mjs --screen --cases .work/smoke-cases.json --output .work/smoke.json
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import {readFileSync} from 'node:fs';
-          import {timingPairStatus} from './crawler/timing-report.mjs';
-          const run = JSON.parse(readFileSync('.work/smoke.json','utf8'));
-          const rows = run.results.map(row=>({engine:row.engine,
-            comparable:row.pairs.filter(pair=>timingPairStatus(pair)==='Comparable').length}));
-          console.log(JSON.stringify({builds:run.builds,rows}));
-          assert.ok(rows.some(row=>row.engine==='chrome'&&row.comparable) &&
-            rows.some(row=>row.engine==='firefox'&&row.comparable), 'Smoke test needs at least one comparable pair per browser');
-          JS
+          node crawler/measure.mjs --screen --cases .github/timing-archive-cases.json --shard "$SHARD/48" --output .work/screen.json
+          node crawler/export-timing-screen-shard.mjs .work/screen.json .work/public-screen.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screen-${{ matrix.shard }}
+          path: .work/public-screen.json
+          if-no-files-found: error
+          retention-days: 3
+          include-hidden-files: true
+          overwrite: true

@@ -31,7 +31,7 @@ async function connect(url) {
         const timer = setTimeout(() => {
           pending.delete(requestId);
           reject(new Error(method + ' timed out'));
-        }, 14_000);
+        }, method === 'session.new' ? 45_000 : 14_000);
         pending.set(requestId, message => {
           clearTimeout(timer);
           pending.delete(requestId);

@@ -2,7 +2,7 @@ name: Archive timing sweep
 on:
   push:
     branches:
-      - codex/timing-archive-ci
+      - codex/timing-archive-retry
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
       shards: ${{ steps.plan.outputs.shards }}
     steps:
       - id: plan
-        run: node -p '"shards=" + JSON.stringify(Array.from({length:48}, (_, index) => index + 1))' >> "$GITHUB_OUTPUT"
+        run: echo 'shards=[24,25,35,45]' >> "$GITHUB_OUTPUT"
 
   screen:
     name: Timing shard ${{ matrix.shard }}

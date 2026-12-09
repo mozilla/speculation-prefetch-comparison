@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {parseArgs} from 'node:util';
-import {launch} from './browsers.mjs';
+import {launch, wait} from './browsers.mjs';
 import {clean, measureNavigation} from './replay.mjs';
 import {openTimingProgress, readTimingJSON, writeTimingJSON} from './timing-progress.mjs';
 import {shardIndices, timingCohort, timingEngines, timingInputCases, timingRun, validateTimingCase} from './timing-run.mjs';
@@ -45,6 +45,18 @@ const plan = {mode:values.screen ? 'screen' : 'measurement', windowMs, pressMs, 
   rounds, warmupRounds:1, ...(values.screen && {screenThresholdMs}), cohort:timingCohort(cases), shard};
 const progress = await openTimingProgress(values.output, plan, values.resume);
 
+async function startBrowser(engine, options) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await launch(engine, options);
+    } catch (error) {
+      if (attempt === 3) throw error;
+      console.log('Retrying ' + engine + ' startup after attempt ' + attempt);
+      await wait(attempt * 1000);
+    }
+  }
+}
+
 const builds = {};
 const results = [];
 let completedAt = progress.startedAt;
@@ -69,10 +81,10 @@ for (const engine of timingEngines) {
     results.push(...indices.flatMap(index => saved.get(index)));
     continue;
   }
-  const enabled = await launch(engine, {geckoLog:false});
+  const enabled = await startBrowser(engine, {geckoLog:false});
   let disabled;
   try {
-    disabled = await launch(engine, {disableSpeculation:true, geckoLog:false});
+    disabled = await startBrowser(engine, {disableSpeculation:true, geckoLog:false});
     if (enabled.version !== disabled.version || enabled.build.id !== disabled.build.id ||
         enabled.build.revision !== disabled.build.revision) throw Error('Browser builds differ between arms');
     if (engine === 'firefox') {

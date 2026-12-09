@@ -10,9 +10,10 @@ const {values} = parseArgs({options:{
   cases:{type:'string'}, output:{type:'string'}, rounds:{type:'string'},
   window:{type:'string',default:'5000'}, hover:{type:'string'}, press:{type:'string',default:'100'},
   limit:{type:'string'}, screen:{type:'boolean'}, 'screen-threshold':{type:'string'},
-  resume:{type:'boolean'}, shard:{type:'string',default:'1/1'},
+  resume:{type:'boolean'}, shard:{type:'string',default:'1/1'}, engine:{type:'string'},
 }});
 if (!values.cases || !values.output) throw Error('Provide --cases and --output');
+if (values.engine && !timingEngines.includes(values.engine)) throw Error('Use --engine chrome or --engine firefox');
 const rounds = Number(values.rounds ?? (values.screen ? 2 : 10));
 const windowMs = Number(values.window);
 const pressMs = Number(values.press);
@@ -81,6 +82,7 @@ for (const engine of timingEngines) {
     results.push(...indices.flatMap(index => saved.get(index)));
     continue;
   }
+  if (values.engine && values.engine !== engine) continue;
   const enabled = await startBrowser(engine, {geckoLog:false});
   let disabled;
   try {
@@ -137,7 +139,9 @@ for (const engine of timingEngines) {
   }
   results.push(...indices.flatMap(index => saved.get(index)));
 }
-const report = timingRun(plan, progress.startedAt, completedAt, builds, results);
-await writeTimingJSON(values.output,report,{replace:true});
+if (results.length === timingEngines.length * indices.length * hovers.length) {
+  const report = timingRun(plan, progress.startedAt, completedAt, builds, results);
+  await writeTimingJSON(values.output,report,{replace:true});
+}
 await new Promise(resolve => process.stdout.write('',resolve));
 process.exit(0);

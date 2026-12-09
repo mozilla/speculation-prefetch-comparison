@@ -14,7 +14,7 @@ jobs:
       shards: ${{ steps.plan.outputs.shards }}
     steps:
       - id: plan
-        run: echo 'shards=[24,25,35,45]' >> "$GITHUB_OUTPUT"
+        run: echo 'shards=[23,24,25,35,40,42,45]' >> "$GITHUB_OUTPUT"
 
   screen:
     name: Timing shard ${{ matrix.shard }}
@@ -51,7 +51,8 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --prefix crawler
-          node crawler/measure.mjs --screen --cases .github/timing-archive-cases.json --shard "$SHARD/48" --output .work/screen.json
+          node crawler/measure.mjs --screen --cases .github/timing-archive-cases.json --shard "$SHARD/48" --output .work/screen.json --engine firefox
+          node crawler/measure.mjs --screen --cases .github/timing-archive-cases.json --shard "$SHARD/48" --output .work/screen.json --engine chrome --resume
           node crawler/export-timing-screen-shard.mjs .work/screen.json .work/public-screen.json
       - uses: actions/upload-artifact@v4
         with:

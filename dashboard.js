@@ -24,7 +24,8 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     updateThemeToggle();
   });
   async function readJson(url) {
-    const response = await fetch(url, {cache: url.startsWith('runs/index.json') ? 'no-cache' : 'default'});
+    const refreshed = url.startsWith('runs/index.json') || url.startsWith('timing-report.json');
+    const response = await fetch(url, {cache: refreshed ? 'no-cache' : 'default'});
     if (!response.ok) throw Error('Could not load ' + url);
     return response.json();
   }
@@ -798,10 +799,12 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   function showTimingReport() {
     if (timingReportRequest) return;
     byId('timing-status').textContent = 'Loading timing results…';
-    timingReportRequest = readJson('timing-report.json?v=timing-intervals').then(report => {
+    timingReportRequest = readJson('timing-report.json?v=archive-screen').then(report => {
       const date = new Intl.DateTimeFormat('en', {dateStyle:'medium', timeZone:'America/Toronto'}).format(new Date(report.completedAt));
+      const screening = report.mode === 'screen';
       byId('timing-run-meta').textContent = date + ' · ' + report.builds.chrome.version
-        + ' · Firefox Nightly ' + report.builds.firefox.version + ' (' + report.builds.firefox.id + ')';
+        + ' · Firefox Nightly ' + report.builds.firefox.version + ' (' + report.builds.firefox.id + ')'
+        + (screening ? ' · Linux CI screening · ' + quantity(report.rounds, 'round') : '');
       const legacy = !report.groups;
       if (legacy) {
         report.groups = {all: reuseGroups.all};
@@ -857,17 +860,23 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
       const renderTimings = () => {
         const key = metric.value;
         const comparisonsAvailable = !legacy || !key.startsWith('click');
-        byId('timing-interpretation').textContent = comparisonsAvailable
-          ? 'Prefetch-enabled medians. Expand a site for its navigation comparisons and samples.'
-          : 'The original click metrics include automation input latency. Select a navigation-start metric to compare browsers.';
         const selection = {metric:key, group:group.value, comparisonsAvailable};
+        let compared = 0;
         const sections = sortedSites.flatMap(([site, entries], index) => {
-          const cases = [...entries.values()]
+          const comparisons = [...entries.values()]
             .filter(entry => !hover.value || entry.hoverMs === Number(hover.value))
-            .map(entry => timingCaseSummary(entry, selection))
-            .filter(comparison => !result.value || comparison.outcome === result.value);
+            .map(entry => timingCaseSummary(entry, selection));
+          if (comparisons.some(comparison => comparison.outcome !== 'unavailable')) compared++;
+          const cases = comparisons.filter(comparison => !result.value || comparison.outcome === result.value);
           return cases.length ? timingSiteSections(site, cases, index, report, selection, expanded) : [];
         });
+        const explanation = comparisonsAvailable
+          ? 'Prefetch-enabled medians. Expand a site for its navigation comparisons and samples.'
+          : 'The original click metrics include automation input latency. Select a navigation-start metric to compare browsers.';
+        byId('timing-interpretation').textContent = screening
+          ? number(compared) + ' of ' + quantity(sortedSites.length, 'site') + ' have comparable timings for the selected metric and prefetch group. '
+            + 'Faster labels describe the observed screening samples. ' + explanation
+          : explanation;
         table.replaceChildren(table.tHead, ...sections);
         table.hidden = sections.length === 0;
         byId('timing-empty').hidden = sections.length > 0;
@@ -904,7 +913,7 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
         summaries.some(summary => summary.late?.on || summary.late?.off)) return comparison;
     const destinations = new Set(results.flatMap(result => comparableTimingPairs(result, group)
       .filter(pair => Number.isFinite(pair.on.metrics[metric]) && Number.isFinite(pair.off.metrics[metric]))
-      .map(pair => pair.on.url)));
+      .map(pair => pair.on.destinationKey ?? pair.on.url)));
     const [destination] = destinations;
     if (destinations.size !== 1 || !destination) return comparison;
     const [chrome, firefox] = medians;

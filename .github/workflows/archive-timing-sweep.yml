@@ -22,7 +22,7 @@ jobs:
           node - <<'JS' >> "$GITHUB_OUTPUT"
           const {length} = require('./.github/timing-archive-cases.json');
           if (!length) throw Error('No cases to retry');
-          const count = Math.ceil(length / 6);
+          const count = Math.ceil(length / 7);
           console.log('total=' + count);
           console.log('shards=' + JSON.stringify(Array.from({length:count}, (_, i) => i + 1)));
           JS
@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 210
     strategy:
       fail-fast: false
-      max-parallel: 64
+      max-parallel: 96
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
@@ -62,7 +62,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --prefix crawler
-          node crawler/measure.mjs --screen --cases .github/timing-archive-cases.json --shard "$SHARD" --output .work/screen.json --engine firefox --browser-batch 6
+          node crawler/measure.mjs --screen --cases .github/timing-archive-cases.json --shard "$SHARD" --output .work/screen.json --engine firefox --browser-batch 7
       - name: Run the Chrome timing phase and export
         env:
           SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.total }}

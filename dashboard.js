@@ -799,7 +799,7 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   function showTimingReport() {
     if (timingReportRequest) return;
     byId('timing-status').textContent = 'Loading timing results…';
-    timingReportRequest = readJson('timing-report.json?v=archive-screen').then(report => {
+    timingReportRequest = readJson('timing-report.json?v=archive-screen-replays').then(report => {
       const date = new Intl.DateTimeFormat('en', {dateStyle:'medium', timeZone:'America/Toronto'}).format(new Date(report.completedAt));
       const screening = report.mode === 'screen';
       byId('timing-run-meta').textContent = date + ' · ' + report.builds.chrome.version
@@ -829,7 +829,8 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
         + 'Summary values are medians of pairs with both milestones inside the window. Deltas are the median of individual pair differences, with a sign-test 95% interval from six pairs. '
         + 'Milestones that had not occurred by the end of the window are counted per arm beside the pair count. '
         + 'Response end values earlier than response start are excluded and kept in the raw navigation reading. '
-        + 'Other gaps indicate unavailable measurements. These headless live-site measurements can vary between replays.';
+        + 'Other gaps indicate unavailable measurements. These headless live-site measurements can vary between replays.'
+        + (report.replayRecovery ? ' Fresh CI runners replayed sites with driver errors. The report keeps the replay with more comparable timing data.' : '');
       const metric = byId('timing-metric');
       const group = byId('timing-group');
       const hover = byId('timing-hover');

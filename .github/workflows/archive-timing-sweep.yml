@@ -1,0 +1,59 @@
+name: Archive timing sweep
+on:
+  push:
+    branches:
+      - codex/timing-archive-ci
+
+permissions:
+  contents: read
+
+jobs:
+  screen:
+    name: Timing smoke test
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Get pinned browsers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .work/browsers
+          curl -fsSL --retry 3 -o .work/browsers/chrome.zip https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.107/linux64/chrome-linux64.zip
+          curl -fsSL --retry 3 -o .work/browsers/firefox.tar.xz https://archive.mozilla.org/pub/firefox/nightly/2026/12/2026-12-09-08-51-51-mozilla-central/firefox-164.0a1.en-US.linux-x86_64.tar.xz
+          unzip -q .work/browsers/chrome.zip -d .work/browsers
+          tar -xJf .work/browsers/firefox.tar.xz -C .work/browsers
+          printf 'CHROME_BIN=%s\n' "$PWD/.work/browsers/chrome-linux64/chrome" >> "$GITHUB_ENV"
+          printf 'FIREFOX_BIN=%s\n' "$PWD/.work/browsers/firefox/firefox" >> "$GITHUB_ENV"
+      - name: Smoke test the timing runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --prefix crawler
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const report = JSON.parse(readFileSync('runs/2026-12-09-http-archive/report.json','utf8'));
+          const selected = new Set(['9to5mac.com','hackaday.com']);
+          const cases = report.targets.filter(row=>selected.has(new URL(row.site).hostname.replace(/^www\./,'')))
+            .map(row=>({url:row.site,target:row.url}));
+          assert.equal(cases.length,2);
+          writeFileSync('.work/smoke-cases.json',JSON.stringify(cases));
+          JS
+          node crawler/measure.mjs --screen --cases .work/smoke-cases.json --output .work/smoke.json
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {timingPairStatus} from './crawler/timing-report.mjs';
+          const run = JSON.parse(readFileSync('.work/smoke.json','utf8'));
+          const rows = run.results.map(row=>({engine:row.engine,
+            comparable:row.pairs.filter(pair=>timingPairStatus(pair)==='Comparable').length}));
+          console.log(JSON.stringify({builds:run.builds,rows}));
+          assert.ok(rows.some(row=>row.engine==='chrome'&&row.comparable) &&
+            rows.some(row=>row.engine==='firefox'&&row.comparable), 'Smoke test needs at least one comparable pair per browser');
+          JS

@@ -14,7 +14,7 @@ jobs:
       shards: ${{ steps.plan.outputs.shards }}
     steps:
       - id: plan
-        run: echo 'shards=[23,24,25,35,40,42,45]' >> "$GITHUB_OUTPUT"
+        run: echo 'shards=[12,13,18,19,39]' >> "$GITHUB_OUTPUT"
 
   screen:
     name: Timing shard ${{ matrix.shard }}

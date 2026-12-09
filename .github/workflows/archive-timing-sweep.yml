@@ -14,7 +14,7 @@ jobs:
       shards: ${{ steps.plan.outputs.shards }}
     steps:
       - id: plan
-        run: echo 'shards=[12,13,18,19,39]' >> "$GITHUB_OUTPUT"
+        run: echo 'shards=[8,22,31,47]' >> "$GITHUB_OUTPUT"
 
   screen:
     name: Timing shard ${{ matrix.shard }}
@@ -44,7 +44,7 @@ jobs:
           tar -xJf .work/browsers/firefox.tar.xz -C .work/browsers
           printf 'CHROME_BIN=%s\n' "$PWD/.work/browsers/chrome-linux64/chrome" >> "$GITHUB_ENV"
           printf 'FIREFOX_BIN=%s\n' "$PWD/.work/browsers/firefox/firefox" >> "$GITHUB_ENV"
-      - name: Run the two-round timing screen
+      - name: Run the Firefox timing phase
         env:
           SHARD: ${{ matrix.shard }}
         shell: bash
@@ -52,6 +52,12 @@ jobs:
           set -euo pipefail
           npm ci --prefix crawler
           node crawler/measure.mjs --screen --cases .github/timing-archive-cases.json --shard "$SHARD/48" --output .work/screen.json --engine firefox
+      - name: Run the Chrome timing phase and export
+        env:
+          SHARD: ${{ matrix.shard }}
+        shell: bash
+        run: |
+          set -euo pipefail
           node crawler/measure.mjs --screen --cases .github/timing-archive-cases.json --shard "$SHARD/48" --output .work/screen.json --engine chrome --resume
           node crawler/export-timing-screen-shard.mjs .work/screen.json .work/public-screen.json
       - uses: actions/upload-artifact@v4

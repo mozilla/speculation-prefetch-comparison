@@ -22,7 +22,7 @@ jobs:
           node - <<'JS' >> "$GITHUB_OUTPUT"
           const {length} = require('./.github/timing-archive-cases.json');
           if (!length) throw Error('No cases to retry');
-          const count = Math.min(64, Math.ceil(length / 24));
+          const count = Math.ceil(length / 6);
           console.log('total=' + count);
           console.log('shards=' + JSON.stringify(Array.from({length:count}, (_, i) => i + 1)));
           JS

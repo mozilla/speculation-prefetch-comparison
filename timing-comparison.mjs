@@ -19,8 +19,18 @@ export function timingOutcome(summary, {threshold, mode, interrupted}) {
   return 'unclear';
 }
 
+function comparableBrowserSummaries(chrome, firefox) {
+  return chrome?.count && firefox?.count && chrome.destination && chrome.destination === firefox.destination &&
+    [chrome,firefox].every(value=>!value.mixedDestinations && !value.late.on && !value.late.off);
+}
+
+export const roundedTiming = value => Math.round(value * 10) / 10 || 0;
+
+export function enabledTimingGap(chrome, firefox) {
+  if (!comparableBrowserSummaries(chrome,firefox) || ![chrome.on,firefox.on].every(Number.isFinite)) return null;
+  return roundedTiming(roundedTiming(firefox.on) - roundedTiming(chrome.on));
+}
+
 export function effectGap(chrome, firefox) {
-  if (!chrome?.count || !firefox?.count || !chrome.destination || chrome.destination !== firefox.destination ||
-      [chrome,firefox].some(value=>value.mixedDestinations || value.late.on || value.late.off)) return null;
-  return firefox.delta - chrome.delta;
+  return comparableBrowserSummaries(chrome,firefox) ? firefox.delta - chrome.delta : null;
 }

@@ -1,11 +1,14 @@
 import {reuseGroup} from './crawler/timing-report.mjs?v=prefetch-effects';
-import {effectGap, timingOutcome, timingOutcomes} from './timing-comparison.mjs?v=prefetch-effects';
+import {effectGap, enabledTimingGap, roundedTiming, timingOutcome, timingOutcomes} from './timing-comparison.mjs?v=faster-browser';
 
 const runs = {
   'mac-retest': {download:'timings/mac-retest/report.json'},
   'linux-ci': {download:'timing-report.json'},
 };
 const browserNames = {chrome:'Chrome',firefox:'Firefox Nightly'};
+const browserResult = gap => gap === null ? {label:'No comparable timing',tone:'neutral'}
+  : gap === 0 ? {label:'Tie',tone:'neutral'}
+  : gap > 0 ? {label:'Chrome faster',tone:'fail'} : {label:'Firefox Nightly is faster',tone:'both'};
 const pageSize = 50;
 const date = new Intl.DateTimeFormat('en',{dateStyle:'medium',timeZone:'America/Toronto'});
 const percent = new Intl.NumberFormat('en',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'});
@@ -131,7 +134,7 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
 
   function formatTiming(value, signed = false) {
     if (!Number.isFinite(value)) return '—';
-    const rounded = Math.round(value * 10) / 10 || 0;
+    const rounded = roundedTiming(value);
     return (signed && rounded > 0 ? '+' : '') + number(rounded);
   }
   const interval = value => Number.isFinite(value?.low)
@@ -143,6 +146,7 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     const {metric,group,browser,query,result,hover} = filters;
     const browserColumn = manifest.browsers.length > 1;
     const browsers = browser ? [browser] : manifest.browsers;
+    const showBrowserResult = browsers.length > 1;
     select('metric',Object.entries(manifest.metrics),metric);
     select('group',Object.entries(manifest.groups),group);
     select('result',resultChoices(manifest.mode),result);
@@ -157,13 +161,16 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     const queryText = query.trim().toLowerCase();
     for (const [id,entry] of manifest.cases.entries()) {
       if (hover && String(entry.hoverMs) !== hover || queryText && !entry.site.toLowerCase().includes(queryText)) continue;
+      const measurementsByBrowser = data.rows[id];
+      const enabledGap = showBrowserResult
+        ? enabledTimingGap(measurementsByBrowser.chrome?.groups[group],measurementsByBrowser.firefox?.groups[group]) : null;
       for (const engine of browsers) {
-        const measurements = data.rows[id]?.[engine];
+        const measurements = measurementsByBrowser[engine];
         if (!measurements) continue;
         const comparison = measurements.groups[group];
         const control = measurements.control;
         const outcome = timingOutcome(comparison,{mode:manifest.mode,threshold:manifest.threshold,interrupted:entry.interrupted});
-        const row = {id,entry,engine,comparison,control,outcome};
+        const row = {id,entry,engine,comparison,control,outcome,enabledGap};
         overviewRows.push(row);
         if (!matches(result,outcome)) continue;
         if (!bySite.has(entry.site)) bySite.set(entry.site,[]);
@@ -176,17 +183,19 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     const first = pageSize * (page - 1);
     const visible = sites.slice(first,first+pageSize);
     const headings = ['Site / navigation',...(browserColumn ? ['Browser'] : []),'Prefetch off (ms)','Prefetch on (ms)',
-      'Paired Δ (ms)','95% CI (ms)','Pairs','Result',...(manifest.control ? ['A/A Δ (ms)'] : [])];
+      'Paired Δ (ms)','95% CI (ms)','Pairs','Result',...(showBrowserResult ? ['Faster browser'] : []),
+      ...(manifest.control ? ['A/A Δ (ms)'] : [])];
     const head = el('tr');
     for (const label of headings) {
       const cell = el('th',label,label.endsWith('(ms)') || label === 'Pairs' ? 'timing-number-heading' : '');
       cell.scope = 'col';
+      if (label === 'Faster browser') cell.append(el('small','Prefetch on · observed'));
       head.append(cell);
     }
     head.cells[0].setAttribute('aria-sort','ascending');
     head.cells[0].append(el('small',manifest.rankSource + ' rank'));
     table.tHead.replaceChildren(head);
-    table.replaceChildren(table.tHead,...visible.flatMap(rows=>siteRows(rows,manifest,filters,root,browserColumn,headings.length)));
+    table.replaceChildren(table.tHead,...visible.flatMap(rows=>siteRows(rows,manifest,filters,root,{browserColumn,showBrowserResult,columns:headings.length})));
     table.parentElement.hidden = sites.length === 0;
     byId('empty').hidden = sites.length > 0;
     byId('pages').hidden = pages === 1;
@@ -249,7 +258,7 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
       + 'Slower and Faster require an effect larger than ' + number(manifest.threshold) + ' ms and a sign-test 95% interval entirely on the corresponding side of zero. '
       + 'Intervals require six pairs. Missed deadlines and mixed destinations are inconclusive. '
       + (manifest.control ? 'The A/A delta is off B − off A. The control keeps all eligible pairs across prefetch filters. Interrupted sites are excluded from summary counts and distributions.'
-        : 'The Linux CI screen has two paired rounds per browser. A/A was not measured. Fresh CI runners retried driver failures and retained the replay with more comparable measurements.');
+        : 'The Linux CI screen has two paired rounds per browser. The faster-browser label compares the displayed prefetch-on medians for a shared destination and is an observed screening result. A/A was not measured. Fresh CI runners retried driver failures and retained the replay with more comparable measurements.');
     renderDistribution(manifest,browsers,rows);
   }
 
@@ -294,7 +303,7 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     byId('distribution').replaceChildren(chart);
   }
 
-  function siteRows(rows, manifest, filters, root, browserColumn, columns) {
+  function siteRows(rows, manifest, filters, root, {browserColumn, showBrowserResult, columns}) {
     const body = el('tbody',null,'timing-site-group');
     const evidence = el('tbody',null,'timing-site-details');
     const evidenceRow = el('tr');
@@ -345,7 +354,7 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
       }
     });
     for (const [index,row] of rows.entries()) {
-      const {entry,comparison,control,outcome,engine} = row;
+      const {id,entry,comparison,control,outcome,engine,enabledGap} = row;
       const tr = el('tr',null,'timing-site-row');
       const verdict = timingOutcomes[outcome];
       if (!index) tr.append(siteCell);
@@ -360,6 +369,13 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
       if (lateCount(comparison)) samples.append(el('small',quantity(lateCount(comparison),'late reading')));
       tr.append(el('td',formatTiming(comparison?.off),'timing-number'),el('td',formatTiming(comparison?.on),'timing-number'),
         delta,el('td',interval(comparison),'timing-number'),samples,el('td',verdict.label,verdict.tone+' timing-verdict'));
+      if (showBrowserResult && cases.get(id)[0] === row) {
+        const faster = browserResult(enabledGap);
+        const winner = el('td',faster.label,faster.tone+' timing-verdict');
+        winner.rowSpan = cases.get(id).length;
+        if (enabledGap) winner.append(el('small','by '+formatTiming(Math.abs(enabledGap))+' ms'));
+        tr.append(winner);
+      }
       if (manifest.control) {
         const aa = el('td',formatTiming(control?.delta,true),'timing-number timing-control');
         if (control?.count) aa.append(el('small',interval(control) === '—' ? '95% CI unavailable' : '95% CI '+interval(control)));
@@ -447,13 +463,16 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     return section;
   }
 
-  function exportRows(manifest,{metric,group},rows) {
+  function exportRows(manifest,{metric,group,browser},rows) {
     const header = ['Site','Target','Browser','Rank','Hover ms','Metric','Prefetch filter','Off median ms','On median ms',
       'Paired delta ms','95% CI lower ms','95% CI upper ms','Usable pairs','Scheduled pairs','Result'];
+    const showBrowserResult = manifest.browsers.length > 1 && !browser;
+    if (showBrowserResult) header.push('Observed faster browser with prefetch on','Enabled median gap ms (Nightly minus Chrome)');
     if (manifest.control) header.push('A/A off A median ms','A/A off B median ms','A/A delta ms','A/A lower 95% ms','A/A upper 95% ms','A/A pairs');
-    const values = rows.map(({entry,engine,comparison,control,outcome})=>{
+    const values = rows.map(({entry,engine,comparison,control,outcome,enabledGap})=>{
       const row = [entry.site,entry.target,browserNames[engine],entry.rank,entry.hoverMs,manifest.metrics[metric],manifest.groups[group],
         comparison?.off,comparison?.on,comparison?.delta,comparison?.low,comparison?.high,comparison?.count ?? 0,manifest.rounds,timingOutcomes[outcome].label];
+      if (showBrowserResult) row.push(browserResult(enabledGap).label,enabledGap);
       if (manifest.control) row.push(control?.off,control?.on,control?.delta,control?.low,control?.high,control?.count ?? 0);
       return row;
     });

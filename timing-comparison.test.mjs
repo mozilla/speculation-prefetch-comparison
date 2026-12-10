@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {effectGap,timingOutcome} from './timing-comparison.mjs';
+import {effectGap,enabledTimingGap,timingOutcome} from './timing-comparison.mjs';
 
 const manifest = {mode:'retest',threshold:100};
 const estimate = {count:10,delta:150,low:20,high:208,late:{on:0,off:0},destination:1};
@@ -26,4 +26,15 @@ test('compare the effects between browsers only for the same measured destinatio
   assert.equal(effectGap({...estimate,destination:2},estimate),null);
   assert.equal(effectGap({...estimate,late:{on:0,off:1}},estimate),null);
   assert.equal(effectGap(undefined,estimate),null);
+});
+
+test('compare the displayed enabled timings independently of the paired effects',()=>{
+  const chrome = {...estimate,on:12.74};
+  const firefox = {...estimate,on:31.42,delta:50};
+  assert.equal(enabledTimingGap(chrome,firefox),18.7);
+  assert.equal(enabledTimingGap(firefox,chrome),-18.7);
+  assert.equal(enabledTimingGap(chrome,{...firefox,on:12.71}),0);
+  assert.equal(enabledTimingGap(chrome,{...firefox,destination:2}),null);
+  assert.equal(enabledTimingGap({...chrome,late:{on:1,off:0}},firefox),null);
+  assert.equal(enabledTimingGap(chrome,undefined),null);
 });

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=appearance-toggle">
-  <script type="module" src="dashboard.js?v=archive-screen-replays"></script>
+  <link rel="stylesheet" href="styles.css?v=timing-rank">
+  <script type="module" src="dashboard.js?v=timing-rank"></script>
 </head>
 <body>
   <header class="topbar">
@@ -185,7 +185,7 @@
               <table class="timing-table" id="timing-table">
                 <thead>
                   <tr>
-                    <th scope="col">Site / navigation</th>
+                    <th scope="col">Site / navigation <small id="timing-rank-order" hidden></small></th>
                     <th scope="col" class="chrome-metric">Chrome <span class="timing-unit">(ms)</span></th>
                     <th scope="col" class="firefox-metric">Firefox Nightly <span class="timing-unit">(ms)</span></th>
                     <th scope="col">Gap <span class="timing-unit">(ms)</span> <small>Nightly − Chrome</small></th>

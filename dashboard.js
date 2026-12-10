@@ -34,7 +34,8 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   if (requested || params.has('site') || !['', '#coverage'].includes(location.hash)) byId('startup-overview').hidden = true;
   const index = await readJson('runs/index.json?view=navigation-timings');
   const selected = index.runs.find(run => run.id === requested) ?? index.runs.find(run => run.id === index.latest);
-  const runPath = 'runs/' + selected.id + '/report.json?view=navigation-timings';
+  const crawlReportPath = id => 'runs/' + id + '/report.json?view=navigation-timings';
+  const runPath = crawlReportPath(selected.id);
   const report = await readJson(runPath);
   const el = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -799,7 +800,7 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   function showTimingReport() {
     if (timingReportRequest) return;
     byId('timing-status').textContent = 'Loading timing results…';
-    timingReportRequest = readJson('timing-report.json?v=archive-screen-replays').then(report => {
+    timingReportRequest = readJson('timing-report.json?v=archive-screen-replays').then(async report => {
       const date = new Intl.DateTimeFormat('en', {dateStyle:'medium', timeZone:'America/Toronto'}).format(new Date(report.completedAt));
       const screening = report.mode === 'screen';
       byId('timing-run-meta').textContent = date + ' · ' + report.builds.chrome.version
@@ -856,7 +857,25 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
         if (!cases.has(key)) cases.set(key, {url:row.url, target:row.target, hoverMs:row.hoverMs, chrome:[], firefox:[]});
         cases.get(key)[row.engine].push(row);
       }
-      const sortedSites = [...casesBySite].sort(([a], [b]) => a.localeCompare(b));
+      const sourceRun = index.runs.find(run => run.id === (report.sourceRun ?? index.latest));
+      const sourcePages = sourceRun?.id === selected.id ? sitePages : sourceRun
+        ? await readJson(crawlReportPath(sourceRun.id)).then(crawl => crawl.sitePages).catch(() => [])
+        : [];
+      const ranks = new Map();
+      for (const {url, rank} of sourcePages ?? []) {
+        if (!Number.isSafeInteger(rank) || rank < 1) continue;
+        const site = siteKey(url);
+        if (casesBySite.has(site)) ranks.set(site, Math.min(rank, ranks.get(site) ?? Infinity));
+      }
+      const archiveRanks = sourceRun?.source?.startsWith('HTTP Archive');
+      if (ranks.size) {
+        const sortLabel = byId('timing-rank-order');
+        sortLabel.textContent = archiveRanks ? 'HTTP Archive rank' : 'Popularity rank';
+        sortLabel.hidden = false;
+        sortLabel.parentElement.setAttribute('aria-sort', 'ascending');
+      }
+      const rankOf = site => ranks.get(site) ?? Infinity;
+      const sortedSites = [...casesBySite].sort(([a], [b]) => rankOf(a) - rankOf(b) || a.localeCompare(b));
       const expanded = new Set();
       const renderTimings = () => {
         const key = metric.value;
@@ -869,7 +888,9 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
             .map(entry => timingCaseSummary(entry, selection));
           if (comparisons.some(comparison => comparison.outcome !== 'unavailable')) compared++;
           const cases = comparisons.filter(comparison => !result.value || comparison.outcome === result.value);
-          return cases.length ? timingSiteSections(site, cases, index, report, selection, expanded) : [];
+          const rank = ranks.get(site);
+          const rankLabel = rank ? (archiveRanks ? 'Top ' : 'Rank ') + number(rank) : '';
+          return cases.length ? timingSiteSections(site, rankLabel, cases, index, report, selection, expanded) : [];
         });
         const explanation = comparisonsAvailable
           ? 'Prefetch-enabled medians. Expand a site for its navigation comparisons and samples.'
@@ -964,11 +985,12 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     return heading;
   }
 
-  function timingSiteSections(site, cases, index, report, selection, expanded) {
+  function timingSiteSections(site, rankLabel, cases, index, report, selection, expanded) {
     const overview = el('tbody');
     const row = el('tr', null, 'timing-site-row');
     const label = el('span', null, 'timing-label');
     label.append(el('span', site, 'timing-name'));
+    if (rankLabel) label.append(' ', el('small', rankLabel, 'timing-site-rank'));
     if (cases.length > 1) label.append(' ', el('small', quantity(cases.length, 'case'), 'timing-case-count'));
     const details = el('tbody', null, 'timing-site-details');
     details.id = 'timing-site-details-' + index;

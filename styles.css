@@ -419,8 +419,8 @@ button.timing-toggle:not(:disabled):hover { box-shadow: none; }
   transform: rotate(-45deg);
 }
 .timing-toggle[aria-expanded="true"] .timing-chevron { transform: rotate(45deg); }
-.timing-case-count, .timing-hover-label { font: .7rem system-ui, sans-serif; }
-.timing-case-count { display: inline-block; margin-inline-start: .25rem; color: var(--muted); }
+.timing-site-rank, .timing-case-count, .timing-hover-label { font: .7rem system-ui, sans-serif; }
+:is(.timing-site-rank, .timing-case-count) { display: inline-block; margin-inline-start: .25rem; color: var(--muted); }
 .timing-hover-label { display: block; }
 .timing-median, .timing-gap { color: var(--status-color, var(--text)); text-align: end; font-variant-numeric: tabular-nums; }
 .timing-gap:is(.fail, .both) { background: color-mix(in srgb, var(--status-color) 14%, var(--surface)); font-weight: 650; }
@@ -500,7 +500,7 @@ button.timing-toggle:not(:disabled):hover { box-shadow: none; }
   .timing-case-row > th, .timing-details > td { padding-inline-start: .65rem; }
   .timing-toggle { gap: .28rem; font-size: .72rem; }
   .timing-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .timing-case-count { display: block; margin-inline-start: 0; }
+  :is(.timing-site-rank, .timing-case-count) { display: block; margin-inline-start: 0; }
   .view-nav { display: flex; justify-content: space-between; }
   .view-nav::before { display: none; }
   .view-nav a { padding-inline: .25rem; font-size: .73rem; }

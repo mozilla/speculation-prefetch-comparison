@@ -18,13 +18,14 @@ export const reuseGroups = {
   unknown: 'Reuse unknown',
 };
 
-export function timingPairStatus({on,off}) {
+export function timingPairStatus({on,off}, {aa = false} = {}) {
   if (on.status !== 'measured' || off.status !== 'measured') return 'Replay incomplete';
   if (on.http !== 200 || off.http !== 200) return 'Document response was not HTTP 200';
   if (on.source !== off.source || on.label !== off.label || !on.url || on.url !== off.url) return 'Different entry, link or destination';
   if (on.prerendered || off.prerendered) return 'Prerendered navigation';
-  if (off.speculated || off.deliveryType === 'navigational-prefetch') return 'Control had a speculative prefetch';
-  if (!on.speculated && on.deliveryType !== 'navigational-prefetch') return 'Prefetch attempt unobserved';
+  const attempted = sample => sample.speculated || sample.deliveryType === 'navigational-prefetch';
+  if (attempted(off) || (aa && attempted(on))) return 'Control had a speculative prefetch';
+  if (!aa && !attempted(on)) return 'Prefetch attempt unobserved';
   return 'Comparable';
 }
 

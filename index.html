@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=timing-rank">
-  <script type="module" src="dashboard.js?v=timing-rank"></script>
+  <link rel="stylesheet" href="styles.css?v=prefetch-effects">
+  <script type="module" src="dashboard.js?v=prefetch-effects"></script>
 </head>
 <body>
   <header class="topbar">
@@ -162,44 +162,55 @@
 
         <section class="section" id="timings" data-view="timings" aria-labelledby="timings-title">
           <div class="section-heading">
-            <div>
-              <h1 id="timings-title">Live-site navigation timings</h1>
-              <p id="timing-run-meta"></p>
-            </div>
-            <a id="timing-download" class="glass" href="timing-report.json?v=archive-screen-replays" hidden>Timing JSON</a>
+            <h1 id="timings-title">Prefetch impact on navigation</h1>
+            <a id="timing-download" class="glass" hidden>Timing JSON</a>
           </div>
+          <nav class="timing-runs" aria-label="Timing runs">
+            <a href="?timing-run=mac-retest#timings" data-timing-run="mac-retest">Mac retest</a>
+            <a href="?timing-run=linux-ci#timings" data-timing-run="linux-ci">Linux CI screen</a>
+          </nav>
           <p id="timing-status" role="status" class="muted"></p>
-          <div id="timing-results" class="scope-card" hidden>
-            <div class="timing-controls">
-              <label>Metric<select id="timing-metric"></select></label>
-              <label>Prefetch<select id="timing-group"></select></label>
-              <label>Result<select id="timing-result"><option value="">All results</option></select></label>
-              <label>Hover
-                <select id="timing-hover">
-                  <option value="">All hover times</option>
-                </select>
-              </label>
-            </div>
-            <p id="timing-interpretation" class="muted"></p>
-            <div class="comparison-scroll">
-              <table class="timing-table" id="timing-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Site / navigation <small id="timing-rank-order" hidden></small></th>
-                    <th scope="col" class="chrome-metric">Chrome <span class="timing-unit">(ms)</span></th>
-                    <th scope="col" class="firefox-metric">Firefox Nightly <span class="timing-unit">(ms)</span></th>
-                    <th scope="col">Gap <span class="timing-unit">(ms)</span> <small>Nightly − Chrome</small></th>
-                    <th scope="col">Browser</th>
-                  </tr>
-                </thead>
-              </table>
+          <div id="timing-results" hidden>
+            <section class="scope-card timing-run-card" aria-label="Timing run summary">
+              <p id="timing-run-meta" class="muted"></p>
+              <div id="timing-summary"></div>
+              <div class="timing-support">
+                <details class="inventory timing-run-detail">
+                  <summary>Run details and measurement method</summary>
+                  <dl id="timing-metadata"></dl>
+                  <p id="timing-method"></p>
+                </details>
+                <details class="inventory timing-run-detail">
+                  <summary>Observed paired delta distribution</summary>
+                  <div id="timing-distribution"></div>
+                </details>
+              </div>
+            </section>
+            <section class="scope-card" aria-label="Site timing comparisons">
+              <div class="timing-controls">
+                <label>Site <input type="search" id="timing-query" placeholder="Search sites" autocomplete="off"></label>
+                <label>Metric <select id="timing-metric"></select></label>
+                <label id="timing-browser-filter">Browser <select id="timing-browser"></select></label>
+                <label>Prefetch <select id="timing-group"></select></label>
+                <label>Result <select id="timing-result"></select></label>
+                <label id="timing-hover-filter">Hover <select id="timing-hover"></select></label>
+              </div>
+              <div class="timing-list-bar">
+                <p id="timing-interpretation" class="muted" role="status"></p>
+                <nav class="timing-pages" id="timing-pages" aria-label="Timing pages" hidden>
+                  <button id="timing-prev" type="button">Previous</button>
+                  <span id="timing-page-label"></span>
+                  <button id="timing-next" type="button">Next</button>
+                </nav>
+                <button type="button" id="timing-csv">Download CSV</button>
+              </div>
+              <div class="comparison-scroll" tabindex="0" aria-label="Scrollable timing comparisons">
+                <table class="timing-table" id="timing-table" aria-label="Prefetch off and on comparison">
+                  <thead></thead>
+                </table>
+              </div>
               <p id="timing-empty" class="muted" hidden>No sites match these timing filters.</p>
-            </div>
-            <details class="inventory">
-              <summary>Measurement method</summary>
-              <p class="inventory-search">Browser gaps subtract the displayed Chrome median from the displayed Nightly median. Percentages use the Chrome median as the baseline. In the expanded evidence, positive paired deltas mean slower with prefetch enabled. Paired delta color requires a 95% interval that excludes zero and no deadline misses. Intervals need at least six pairs. Deadline misses are listed beside each sample count.</p>
-              <p class="inventory-search" id="timing-method"></p>
-            </details>
+            </section>
           </div>
         </section>
 

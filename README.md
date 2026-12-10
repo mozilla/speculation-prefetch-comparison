@@ -54,6 +54,18 @@ The Chrome control disables page preloading and the Firefox control disables spe
 
 Response start, response end, FCP, LCP, DOMContentLoaded and load are measured relative to navigation start. LCP is the latest observed candidate within the configured window. Click metrics start at the trusted click event on the entry page, which reports `performance.timeOrigin + event.timeStamp` through a CDP binding or a BiDi channel, and end at the new document's `timeOrigin` plus the milestone. Both ends use the browser clock, so the automation's input latency is excluded. As reported by the browser, a reused prefetch can have zero for a navigation response milestone. Measurements outside the observation window or missing from the browser remain unavailable. The published report includes per-pair observations, the median of the paired enabled-minus-disabled deltas, and a sign-test 95% interval for that median once a group has six pairs. Live-site results are headless measurements and reflect the tested builds, pages and network conditions.
 
+### Timings dashboard
+
+The Mac retest and Linux CI screen have separate run selectors and exports. The Mac retest is selected by default. The tables order sites by HTTP Archive popularity and compare paired prefetch off and on timings within each browser. The Mac study also shows pairs with prefetch off in both arms. An observed difference between the two Linux browser effects appears only for a common destination.
+
+The view loads the selected metric alongside the run manifest. Expanding a site fetches its sample batch. To rebuild the dashboard data from the full published Linux run and the local Mac study, load the publication category lists as for the crawl publisher, then run:
+
+```sh
+node crawler/build-timing-view.mjs timing-report.json PATH_TO_MAC_RETEST_JSON PATH_TO_MAC_STUDY_SUMMARY_JSON
+```
+
+To refresh only the Linux view, pass just `timing-report.json`. The builder applies the publication policy and retains per-pair timing values, observation states and case-scoped destination keys. It saves the Mac run's sanitized report alongside its dashboard files. Keep the underlying local captures in the run directory.
+
 ## Output format
 
 - `.work/replay/run.json` records a pinned Chrome revision and Nightly build ID, preference values and defaults, discovery counts, and paired entry pages. `progress.jsonl` has one indexed record per replay for monitoring. Use `node crawler/merge-retries.mjs MERGED_JSON BASE_RUN_JSON RETRY_RUN_JSON` to replace transport failures. It verifies the browser builds, preferences, and measurement settings, and correlates redirect diagnostics when local captures are available.

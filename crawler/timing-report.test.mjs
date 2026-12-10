@@ -17,6 +17,13 @@ test('accept a prefetch attempt even when the enabled navigation does not reuse 
   assert.equal(timingPairStatus({on:observation,off:observation}), 'Prefetch attempt unobserved');
 });
 
+test('require both A/A arms to be disabled and retain the same navigation checks', () => {
+  const pair = {on:observation,off:observation};
+  assert.equal(timingPairStatus(pair, {aa:true}), 'Comparable');
+  assert.equal(timingPairStatus({...pair,on:{...observation,speculated:true}}, {aa:true}), 'Control had a speculative prefetch');
+  assert.equal(timingPairStatus({...pair,off:{...observation,url:destination+'/changed'}}, {aa:true}), 'Different entry, link or destination');
+});
+
 test('report median paired deltas and keep zero distinct from missing milestones', () => {
   const pairs = [[0,9],[2,1],[10,2],[null,4]].map(([on,off]) => ({
     status:'Comparable', on:{metrics:{responseStart:on}}, off:{metrics:{responseStart:off}},

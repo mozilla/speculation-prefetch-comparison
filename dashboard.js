@@ -1,4 +1,4 @@
-import {createTimingView} from './timing-view.mjs?v=faster-browser';
+import {createTimingView} from './timing-view.mjs?v=combined-timings';
 import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, overviewFinding, rejectedRedirect, reportScope, reuseDifference, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=timing-intervals';
 
 (async () => {

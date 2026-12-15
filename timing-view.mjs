@@ -2,8 +2,8 @@ import {reuseGroup} from './crawler/timing-report.mjs?v=prefetch-effects';
 import {effectGap, enabledTimingGap, roundedTiming, timingOutcome, timingOutcomes} from './timing-comparison.mjs?v=faster-browser';
 
 const runs = {
-  'mac-retest': {download:'timings/mac-retest/report.json'},
-  'linux-ci': {download:'timing-report.json'},
+  'mac-retest': {label:'Mac retest',download:'timings/mac-retest/report.json'},
+  'linux-ci': {label:'Linux CI screen',download:'timing-report.json'},
 };
 const browserNames = {chrome:'Chrome',firefox:'Firefox Nightly'};
 const browserResult = gap => gap === null ? {label:'No comparable timing',tone:'neutral'}
@@ -14,23 +14,18 @@ const date = new Intl.DateTimeFormat('en',{dateStyle:'medium',timeZone:'America/
 const percent = new Intl.NumberFormat('en',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'});
 const proportion = new Intl.NumberFormat('en',{style:'percent',maximumFractionDigits:1});
 const version = 'prefetch-effects';
-const resultChoices = mode => {
-  const keys = mode === 'screen' ? ['screening','inconclusive','unavailable'] :
-    ['slower','faster','unclear','inconclusive','unavailable','interrupted'];
-  const options = mode === 'screen' ? [] : [['change','Slower or faster']];
-  return [['','All results'],...options,...keys.map(key=>[key,timingOutcomes[key].label])];
-};
+const resultChoices = [['','All results'],['change','Slower or faster'],
+  ...Object.entries(timingOutcomes).map(([key,outcome])=>[key,outcome.label])];
 const selected = (value, options, fallback) => options.includes(value) ? value : fallback;
 
 export function createTimingView({el, number, quantity, readJson, urlLink, downloadCsv}) {
   const byId = id => document.getElementById('timing-' + id);
-  const runLinks = [...document.querySelectorAll('[data-timing-run]')];
   const status = byId('status');
   const results = byId('results');
   const table = byId('table');
   const cache = new Map();
   const expanded = new Set();
-  let requestKey, generation = 0, activeRun, page = 1, exportData;
+  let requestKey, generation = 0, page = 1, exportData;
 
   function get(path) {
     if (!cache.has(path)) {
@@ -42,21 +37,17 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     return cache.get(path);
   }
 
-  function change(values, push = false) {
+  function change(values) {
     const url = new URL(location.href);
+    url.searchParams.delete('timing-run');
     for (const [key,value] of Object.entries(values)) {
       if (value) url.searchParams.set('timing-' + key,value);
       else url.searchParams.delete('timing-' + key);
     }
     url.hash = 'timings';
-    history[push ? 'pushState' : 'replaceState'](null,'',url);
+    history.replaceState(null,'',url);
     show();
   }
-  for (const link of runLinks) link.addEventListener('click',event=>{
-    if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    change({run:link.dataset.timingRun,browser:'',result:'',hover:'',page:''},true);
-  });
   byId('query').addEventListener('input',event=>change({query:event.target.value,page:''}));
   for (const key of ['metric','browser','group','result','hover']) {
     byId(key).addEventListener('change',event=>change({[key]:event.target.value,page:''}));
@@ -69,40 +60,32 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
 
   async function show() {
     const params = new URL(location.href).searchParams;
-    const key = [...params].filter(([name])=>name.startsWith('timing-')).map(entry=>entry.join('=')).join('\0');
+    const key = [...params].filter(([name])=>name.startsWith('timing-') && name !== 'timing-run')
+      .map(entry=>entry.join('=')).join('\0');
     if (key === requestKey) return;
     requestKey = key;
     const request = ++generation;
     const value = name => params.get('timing-' + name) ?? '';
-    const run = selected(value('run'),Object.keys(runs),'mac-retest');
-    const root = 'timings/' + run;
-    const switching = activeRun !== run;
-    if (switching) expanded.clear();
-    for (const link of runLinks) {
-      if (link.dataset.timingRun === run) link.setAttribute('aria-current','page');
-      else link.removeAttribute('aria-current');
-    }
-    if (switching) {
-      results.hidden = true;
-      byId('download').hidden = true;
-      status.textContent = 'Loading timing results…';
-    }
+    if (results.hidden) status.textContent = 'Loading timing results…';
     try {
-      const manifest = await get(root + '/manifest.json');
+      const studies = await Promise.all(Object.entries(runs).map(async ([id,run])=>{
+        const root = 'timings/' + id;
+        return {...run,root,manifest:await get(root + '/manifest.json')};
+      }));
       if (request !== generation) return;
-      const metric = selected(value('metric'),Object.keys(manifest.metrics),'clickToResponseStart');
-      const metricPath = root + '/metrics/' + metric + '.json';
-      if (!cache.has(metricPath)) status.textContent = 'Loading timing results…';
-      const data = await get(metricPath);
+      const {metrics,groups} = studies[0].manifest;
+      const browsers = [...new Set(studies.flatMap(study=>study.manifest.browsers))].sort();
+      const hoverTimes = [...new Set(studies.flatMap(study=>study.manifest.hoverMs))].sort((a,b)=>a-b);
+      const metric = selected(value('metric'),Object.keys(metrics),'clickToResponseStart');
+      const paths = studies.map(study=>study.root + '/metrics/' + metric + '.json');
+      if (paths.some(path=>!cache.has(path))) status.textContent = 'Loading timing results…';
+      await Promise.all(studies.map(async (study,index)=>{ study.data = await get(paths[index]); }));
       if (request !== generation) return;
-      activeRun = run;
-      const filters = {metric,query:value('query'),browser:selected(value('browser'),manifest.browsers,''),
-        group:selected(value('group'),Object.keys(manifest.groups),'all'),
-        result:selected(value('result'),resultChoices(manifest.mode).map(item=>item[0]),''),
-        hover:selected(value('hover'),manifest.hoverMs.map(String),''),page:Number(value('page'))};
-      render(manifest,data,filters,root);
-      byId('download').href = runs[run].download;
-      byId('download').hidden = false;
+      const filters = {metric,query:value('query'),browser:selected(value('browser'),browsers,''),
+        group:selected(value('group'),Object.keys(groups),'all'),
+        result:selected(value('result'),resultChoices.map(item=>item[0]),''),
+        hover:selected(value('hover'),hoverTimes.map(String),''),page:Number(value('page'))};
+      render(studies,filters,{metrics,groups,browsers,hoverTimes});
       results.hidden = false;
       status.textContent = '';
     } catch (error) {
@@ -110,7 +93,6 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
       console.error(error);
       requestKey = undefined;
       results.hidden = true;
-      byId('download').hidden = true;
       const retry = el('button','Retry');
       retry.type = 'button';
       retry.addEventListener('click',show,{once:true});
@@ -142,77 +124,84 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
   const lateCount = value => (value?.late.on ?? 0) + (value?.late.off ?? 0);
   const matches = (filter,outcome) => !filter || filter === outcome || filter === 'change' && ['slower','faster'].includes(outcome);
 
-  function render(manifest,data,filters,root) {
+  function render(studies,filters,{metrics,groups,browsers,hoverTimes}) {
     const {metric,group,browser,query,result,hover} = filters;
-    const browserColumn = manifest.browsers.length > 1;
-    const browsers = browser ? [browser] : manifest.browsers;
-    const showBrowserResult = browsers.length > 1;
-    select('metric',Object.entries(manifest.metrics),metric);
-    select('group',Object.entries(manifest.groups),group);
-    select('result',resultChoices(manifest.mode),result);
-    select('browser',[['','Both browsers'],...manifest.browsers.map(name=>[name,browserNames[name]])],browser);
-    select('hover',[['','All hover times'],...manifest.hoverMs.map(value=>[value,number(value)+' ms'])],hover);
-    byId('browser-filter').hidden = !browserColumn;
-    byId('hover-filter').hidden = manifest.hoverMs.length < 2;
+    const showBrowserResult = !browser && browsers.length > 1;
+    select('metric',Object.entries(metrics),metric);
+    select('group',Object.entries(groups),group);
+    select('result',resultChoices,result);
+    select('browser',[['','Both browsers'],...browsers.map(name=>[name,browserNames[name]])],browser);
+    select('hover',[['','All hover times'],...hoverTimes.map(value=>[String(value),number(value)+' ms'])],hover);
+    byId('browser-filter').hidden = browsers.length < 2;
+    byId('hover-filter').hidden = hoverTimes.length < 2;
     if (byId('query').value !== query) byId('query').value = query;
 
     const bySite = new Map();
-    const overviewRows = [];
     const queryText = query.trim().toLowerCase();
-    for (const [id,entry] of manifest.cases.entries()) {
-      if (hover && String(entry.hoverMs) !== hover || queryText && !entry.site.toLowerCase().includes(queryText)) continue;
-      const measurementsByBrowser = data.rows[id];
-      const enabledGap = showBrowserResult
-        ? enabledTimingGap(measurementsByBrowser.chrome?.groups[group],measurementsByBrowser.firefox?.groups[group]) : null;
-      for (const engine of browsers) {
-        const measurements = measurementsByBrowser[engine];
-        if (!measurements) continue;
-        const comparison = measurements.groups[group];
-        const control = measurements.control;
-        const outcome = timingOutcome(comparison,{mode:manifest.mode,threshold:manifest.threshold,interrupted:entry.interrupted});
-        const row = {id,entry,engine,comparison,control,outcome,enabledGap};
-        overviewRows.push(row);
-        if (!matches(result,outcome)) continue;
-        if (!bySite.has(entry.site)) bySite.set(entry.site,[]);
-        bySite.get(entry.site).push(row);
+    for (const study of studies) {
+      const {manifest,data} = study;
+      study.browsers = manifest.browsers.filter(engine=>!browser || engine === browser);
+      study.rows = [];
+      for (const [id,entry] of manifest.cases.entries()) {
+        if (hover && String(entry.hoverMs) !== hover || !entry.site.toLowerCase().includes(queryText)) continue;
+        const measurementsByBrowser = data.rows[id];
+        const enabledGap = showBrowserResult && study.browsers.length > 1
+          ? enabledTimingGap(measurementsByBrowser.chrome?.groups[group],measurementsByBrowser.firefox?.groups[group]) : null;
+        for (const engine of study.browsers) {
+          const measurements = measurementsByBrowser[engine];
+          if (!measurements) continue;
+          const comparison = measurements.groups[group];
+          const outcome = timingOutcome(comparison,{mode:manifest.mode,threshold:manifest.threshold,interrupted:entry.interrupted});
+          const row = {key:manifest.id+'-'+id,id,study,entry,engine,comparison,control:measurements.control,outcome,enabledGap};
+          study.rows.push(row);
+          if (!matches(result,outcome)) continue;
+          if (!bySite.has(entry.site)) bySite.set(entry.site,{site:entry.site,rank:Infinity,rows:[]});
+          const site = bySite.get(entry.site);
+          site.rank = Math.min(site.rank,entry.rank ?? Infinity);
+          site.rows.push(row);
+        }
       }
     }
-    const sites = [...bySite.values()];
+    const sites = [...bySite.values()].sort((a,b)=>a.rank-b.rank || a.site.localeCompare(b.site,'en'));
     const pages = Math.max(1,Math.ceil(sites.length / pageSize));
     page = Number.isSafeInteger(filters.page) ? Math.min(pages,Math.max(1,filters.page)) : 1;
     const first = pageSize * (page - 1);
     const visible = sites.slice(first,first+pageSize);
-    const headings = ['Site / navigation',...(browserColumn ? ['Browser'] : []),'Prefetch off (ms)','Prefetch on (ms)',
+    const headings = ['Site / navigation','Browser / run','Prefetch off (ms)','Prefetch on (ms)',
       'Paired Δ (ms)','95% CI (ms)','Pairs','Result',...(showBrowserResult ? ['Faster browser'] : []),
-      ...(manifest.control ? ['A/A Δ (ms)'] : [])];
+      'A/A Δ (ms)'];
     const head = el('tr');
     for (const label of headings) {
       const cell = el('th',label,label.endsWith('(ms)') || label === 'Pairs' ? 'timing-number-heading' : '');
       cell.scope = 'col';
-      if (label === 'Faster browser') cell.append(el('small','Prefetch on · observed'));
+      if (label === 'Faster browser') cell.append(el('small','Linux CI · Prefetch on'));
       head.append(cell);
     }
     head.cells[0].setAttribute('aria-sort','ascending');
-    head.cells[0].append(el('small',manifest.rankSource + ' rank'));
+    head.cells[0].append(el('small',studies[0].manifest.rankSource + ' rank'));
     table.tHead.replaceChildren(head);
-    table.replaceChildren(table.tHead,...visible.flatMap(rows=>siteRows(rows,manifest,filters,root,{browserColumn,showBrowserResult,columns:headings.length})));
+    table.replaceChildren(table.tHead,...visible.flatMap(site=>siteRows(site,filters,{showBrowserResult,columns:headings.length})));
     table.parentElement.hidden = sites.length === 0;
     byId('empty').hidden = sites.length > 0;
     byId('pages').hidden = pages === 1;
     byId('prev').disabled = page === 1;
     byId('next').disabled = page === pages;
     byId('page-label').textContent = 'Page ' + number(page) + ' of ' + number(pages);
+    const range = number(first+1) + (visible.length > 1 ? '–' + number(first+visible.length) : '');
     byId('interpretation').textContent = sites.length
-      ? 'Showing ' + number(first+1) + '–' + number(first+visible.length) + ' of ' + quantity(sites.length,'site')
-      : '0 matching sites';
+      ? 'Showing ' + range + ' of ' + quantity(sites.length,'site') : '0 matching sites';
     byId('csv').disabled = !sites.length;
-    exportData = exportRows(manifest,filters,sites.flat());
-    renderSummary(manifest,data,filters,browsers,overviewRows);
+    exportData = exportRows(filters,sites.flatMap(site=>site.rows),showBrowserResult);
+    const visibleStudies = studies.filter(study=>study.browsers.length);
+    byId('summary').replaceChildren(...visibleStudies.map(study=>runSummary(study,group)));
+    byId('metadata').replaceChildren(...visibleStudies.map(runMetadata));
+    byId('distribution').replaceChildren(...visibleStudies.map(runDistribution));
   }
 
-  function renderSummary(manifest,data,{group},browsers,rows) {
-    byId('run-meta').textContent = [date.format(new Date(manifest.completedAt)),manifest.environment,
-      quantity(manifest.rounds,'paired round'),...manifest.hoverMs.map(value=>number(value)+' ms hover')].join(' · ');
+  function runSummary({label,manifest,browsers,rows},group) {
+    const section = el('section',null,'timing-summary-run');
+    section.append(el('h2',label),el('p',[date.format(new Date(manifest.completedAt)),
+      quantity(manifest.rounds,'paired round'),...manifest.hoverMs.map(value=>number(value)+' ms hover')].join(' · '),'muted'));
     const cards = browsers.map(browser=>{
       const entries = rows.filter(row=>row.engine === browser);
       const count = predicate=>new Set(entries.filter(predicate).map(row=>row.entry.site)).size;
@@ -221,7 +210,7 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
       const faster = count(row=>row.outcome === 'faster');
       const card = el('div',null,'timing-summary-item');
       card.append(el('strong',browserNames[browser],browser+'-metric'),
-        el('span',number(usable) + ' of ' + quantity(count(()=>true),'site') + ' have usable pairs'));
+        el('span','Usable pairs on ' + number(usable) + ' of ' + quantity(count(()=>true),'site')));
       if (manifest.mode !== 'screen') card.append(el('span',quantity(slower,'site')+' slower','fail'),el('span',number(faster)+' faster','both'));
       return card;
     });
@@ -233,8 +222,13 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
         el('span',group === 'all' ? 'Prefetch off in both arms' : 'Control uses all eligible pairs','muted'));
       cards.push(card);
     }
-    byId('summary').replaceChildren(...cards);
-    if (manifest.mode === 'screen') byId('run-meta').append(' · Intervals and A/A unavailable');
+    const items = el('div',null,'timing-summary-items');
+    items.append(...cards);
+    section.append(items);
+    return section;
+  }
+
+  function runMetadata({label,manifest,data,download}) {
     const metadata = Object.entries(manifest.builds).map(([engine,build])=>[
       browserNames[engine],[build.version,build.id].filter(Boolean).join(' · '),
     ]);
@@ -247,27 +241,28 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     }
     const interrupted = [...new Set(manifest.cases.filter(entry=>entry.interrupted).map(entry=>entry.site))];
     if (interrupted.length) metadata.push(['Interrupted by macOS sleep',interrupted.join(', ') + ' · Samples retained for inspection']);
-    const dl = byId('metadata');
-    dl.replaceChildren(...metadata.map(([label,value])=>{
+    const dl = el('dl');
+    dl.append(...metadata.map(([label,value])=>{
       const field = el('div');
       field.append(el('dt',label),el('dd',value));
       return field;
     }));
-    byId('method').textContent = 'Each pair replays the same link in fresh browser contexts with the arm order alternating. One warm-up pair is discarded. '
-      + 'Off and on are medians of the usable pairs. Paired Δ is the median of each on − off difference. The percentage uses the off median as its baseline. '
-      + 'Slower and Faster require an effect larger than ' + number(manifest.threshold) + ' ms and a sign-test 95% interval entirely on the corresponding side of zero. '
-      + 'Intervals require six pairs. Missed deadlines and mixed destinations are inconclusive. '
-      + (manifest.control ? 'The A/A delta is off B − off A. The control keeps all eligible pairs across prefetch filters. Interrupted sites are excluded from summary counts and distributions.'
-        : 'The Linux CI screen has two paired rounds per browser. The faster-browser label compares the displayed prefetch-on medians for a shared destination and is an observed screening result. A/A was not measured. Fresh CI runners retried driver failures and retained the replay with more comparable measurements.');
-    renderDistribution(manifest,browsers,rows);
+    const section = el('section',null,'timing-study-detail');
+    const link = el('a',label+' JSON');
+    link.href = download;
+    section.append(el('h3',label+' · '+manifest.environment),dl,link);
+    if (manifest.control) section.append(el('p','Slower and Faster require an effect larger than '+number(manifest.threshold)
+      +' ms and a sign-test 95% interval entirely on the corresponding side of zero.'));
+    return section;
   }
 
-  function renderDistribution(manifest,browsers,rows) {
+  function runDistribution({label:runLabel,manifest,browsers,rows}) {
     const {threshold} = manifest;
     const bins = [['Below −'+number(threshold),v=>v < -threshold],['−'+number(threshold)+' to <0',v=>v >= -threshold && v < 0],
       ['0 to +'+number(threshold),v=>v >= 0 && v <= threshold],['Above +'+number(threshold),v=>v > threshold]];
     const chart = el('div',null,'timing-distribution');
     const table = el('table');
+    table.setAttribute('aria-label',runLabel+' paired delta distribution');
     const head = el('tr');
     head.append(...['Median paired delta (ms)',...bins.map(([label])=>label)].map(label=>{
       const cell = el('th',label);
@@ -299,22 +294,22 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
       tbody.append(tr);
     }
     table.append(thead,tbody);
-    chart.append(table);
-    byId('distribution').replaceChildren(chart);
+    chart.append(el('h3',runLabel),table);
+    return chart;
   }
 
-  function siteRows(rows, manifest, filters, root, {browserColumn, showBrowserResult, columns}) {
+  function siteRows({site,rank,rows}, filters, {showBrowserResult, columns}) {
     const body = el('tbody',null,'timing-site-group');
     const evidence = el('tbody',null,'timing-site-details');
     const evidenceRow = el('tr');
     const cell = el('td');
-    const {site,rank} = rows[0].entry;
-    evidence.id = 'timing-detail-' + rows[0].id;
+    evidence.id = 'timing-detail-' + rows[0].key;
     evidence.hidden = !expanded.has(site);
     cell.colSpan = columns;
     evidenceRow.append(cell);
     evidence.append(evidenceRow);
-    const cases = Map.groupBy(rows,row=>row.id);
+    const cases = Map.groupBy(rows,row=>row.key);
+    const navigations = new Set(rows.map(({entry})=>JSON.stringify([entry.url,entry.target,entry.hoverMs])));
     const button = el('button',null,'timing-toggle');
     button.type = 'button';
     button.setAttribute('aria-controls',evidence.id);
@@ -322,8 +317,8 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     const arrow = el('span',null,'timing-chevron');
     arrow.setAttribute('aria-hidden','true');
     const name = el('span',site,'timing-name');
-    if (rank) name.append(el('small','Top '+number(rank),'timing-site-rank'));
-    if (cases.size > 1) name.append(el('small',quantity(cases.size,'navigation'),'timing-site-rank'));
+    if (Number.isFinite(rank)) name.append(el('small','Top '+number(rank),'timing-site-rank'));
+    if (navigations.size > 1) name.append(el('small',quantity(navigations.size,'navigation'),'timing-site-rank'));
     button.append(arrow,name);
     const siteCell = el('th');
     siteCell.scope = 'rowgroup';
@@ -332,11 +327,16 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     const load = async () => {
       cell.textContent = 'Loading pair samples…';
       try {
-        const slices = await Promise.all([...cases.keys()].map(id=>get(root+'/samples/'+Math.floor(id/manifest.samplesPerFile)+'.json')));
+        const cards = await Promise.all([...cases.values()].map(async comparisons=>{
+          const {id,study:{root,manifest}} = comparisons[0];
+          const {samplesPerFile} = manifest;
+          const batch = await get(root+'/samples/'+Math.floor(id/samplesPerFile)+'.json');
+          return evidenceCard(comparisons,batch[id%samplesPerFile],filters);
+        }));
         if (!cell.isConnected) return;
-        cell.replaceChildren(...[...cases].map(([id,comparisons],index)=>evidenceCard(comparisons,
-          slices[index][id%manifest.samplesPerFile],manifest,filters)));
+        cell.replaceChildren(...cards);
       } catch (error) {
+        if (!cell.isConnected) return;
         console.error(error);
         const retry = el('button','Retry');
         retry.type = 'button';
@@ -354,33 +354,30 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
       }
     });
     for (const [index,row] of rows.entries()) {
-      const {id,entry,comparison,control,outcome,engine,enabledGap} = row;
+      const {key,entry,comparison,control,outcome,engine,enabledGap,study:{label,manifest}} = row;
       const tr = el('tr',null,'timing-site-row');
       const verdict = timingOutcomes[outcome];
       if (!index) tr.append(siteCell);
-      if (browserColumn) {
-        const browser = el('td',browserNames[engine],engine+'-metric timing-browser');
-        if (cases.size > 1) browser.append(el('small',new URL(entry.target).pathname));
-        tr.append(browser);
-      }
+      const browser = el('td',browserNames[engine],engine+'-metric timing-browser');
+      browser.append(el('small',label));
+      if (navigations.size > 1) browser.append(el('small',new URL(entry.target).pathname,'timing-target-path'));
+      tr.append(browser);
       const delta = el('td',formatTiming(comparison?.delta,true),'timing-number timing-delta '+verdict.tone);
       if (comparison?.off > 0) delta.append(el('small',percent.format(comparison.delta/comparison.off)));
       const samples = el('td',number(comparison?.count ?? 0)+' / '+number(manifest.rounds),'timing-number');
       if (lateCount(comparison)) samples.append(el('small',quantity(lateCount(comparison),'late reading')));
       tr.append(el('td',formatTiming(comparison?.off),'timing-number'),el('td',formatTiming(comparison?.on),'timing-number'),
         delta,el('td',interval(comparison),'timing-number'),samples,el('td',verdict.label,verdict.tone+' timing-verdict'));
-      if (showBrowserResult && cases.get(id)[0] === row) {
-        const faster = browserResult(enabledGap);
+      if (showBrowserResult && cases.get(key)[0] === row) {
+        const faster = manifest.browsers.length > 1 ? browserResult(enabledGap) : {label:'—',tone:'neutral'};
         const winner = el('td',faster.label,faster.tone+' timing-verdict');
-        winner.rowSpan = cases.get(id).length;
+        winner.rowSpan = cases.get(key).length;
         if (enabledGap) winner.append(el('small','by '+formatTiming(Math.abs(enabledGap))+' ms'));
         tr.append(winner);
       }
-      if (manifest.control) {
-        const aa = el('td',formatTiming(control?.delta,true),'timing-number timing-control');
-        if (control?.count) aa.append(el('small',interval(control) === '—' ? '95% CI unavailable' : '95% CI '+interval(control)));
-        tr.append(aa);
-      }
+      const aa = el('td',formatTiming(control?.delta,true),'timing-number timing-control');
+      if (control?.count) aa.append(el('small',interval(control) === '—' ? '95% CI unavailable' : '95% CI '+interval(control)));
+      tr.append(aa);
       tr.addEventListener('click',event=>{ if (!button.contains(event.target)) button.click(); });
       body.append(tr);
     }
@@ -388,9 +385,10 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     return [body,evidence];
   }
 
-  function evidenceCard(rows, samples, manifest, {metric,group}) {
-    const {entry} = rows[0];
+  function evidenceCard(rows, samples, {metric,group}) {
+    const {entry,study:{label,manifest}} = rows[0];
     const card = el('section',null,'timing-case');
+    const run = el('p',label,'timing-evidence-run muted');
     const title = el('h3');
     title.append(urlLink(entry.target));
     const context = el('p',null,'muted timing-context');
@@ -400,7 +398,7 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
       inspect.href = '?' + new URLSearchParams({run:manifest.sourceRun,site:entry.site}) + '#comparison';
       context.append(' · ',inspect);
     }
-    card.append(title,context);
+    card.append(run,title,context);
     if (entry.interrupted) card.append(el('p','macOS sleep interrupted this site. Samples are retained for inspection.','gap timing-verdict'));
     const gap = effectGap(rows.find(row=>row.engine==='chrome')?.comparison,rows.find(row=>row.engine==='firefox')?.comparison);
     if (Number.isFinite(gap)) card.append(el('p','Observed difference between prefetch effects · Nightly − Chrome '+formatTiming(gap,true)+' ms','muted timing-context'));
@@ -463,20 +461,21 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     return section;
   }
 
-  function exportRows(manifest,{metric,group,browser},rows) {
-    const header = ['Site','Target','Browser','Rank','Hover ms','Metric','Prefetch filter','Off median ms','On median ms',
+  function exportRows({metric,group},rows,showBrowserResult) {
+    const header = ['Site','Target','Browser','Run','Environment','Browser build','Rank','Hover ms','Metric','Prefetch filter','Off median ms','On median ms',
       'Paired delta ms','95% CI lower ms','95% CI upper ms','Usable pairs','Scheduled pairs','Result'];
-    const showBrowserResult = manifest.browsers.length > 1 && !browser;
     if (showBrowserResult) header.push('Observed faster browser with prefetch on','Enabled median gap ms (Nightly minus Chrome)');
-    if (manifest.control) header.push('A/A off A median ms','A/A off B median ms','A/A delta ms','A/A lower 95% ms','A/A upper 95% ms','A/A pairs');
-    const values = rows.map(({entry,engine,comparison,control,outcome,enabledGap})=>{
-      const row = [entry.site,entry.target,browserNames[engine],entry.rank,entry.hoverMs,manifest.metrics[metric],manifest.groups[group],
+    header.push('A/A off A median ms','A/A off B median ms','A/A delta ms','A/A lower 95% ms','A/A upper 95% ms','A/A pairs');
+    const values = rows.map(({entry,engine,comparison,control,outcome,enabledGap,study:{label,manifest}})=>{
+      const build = manifest.builds[engine];
+      const row = [entry.site,entry.target,browserNames[engine],label,manifest.environment,[build.version,build.id].filter(Boolean).join(' '),
+        entry.rank,entry.hoverMs,manifest.metrics[metric],manifest.groups[group],
         comparison?.off,comparison?.on,comparison?.delta,comparison?.low,comparison?.high,comparison?.count ?? 0,manifest.rounds,timingOutcomes[outcome].label];
-      if (showBrowserResult) row.push(browserResult(enabledGap).label,enabledGap);
-      if (manifest.control) row.push(control?.off,control?.on,control?.delta,control?.low,control?.high,control?.count ?? 0);
+      if (showBrowserResult) row.push(manifest.browsers.length > 1 ? browserResult(enabledGap).label : null,enabledGap);
+      row.push(control?.off,control?.on,control?.delta,control?.low,control?.high,manifest.control ? control?.count ?? 0 : null);
       return row;
     });
-    return ['prefetch-'+manifest.id+'-'+metric+'.csv',header,values];
+    return ['prefetch-timings-'+metric+'.csv',header,values];
   }
 
   return show;

@@ -56,9 +56,9 @@ Response start, response end, FCP, LCP, DOMContentLoaded and load are measured r
 
 ### Timings dashboard
 
-The Mac retest and Linux CI screen have separate run selectors and exports. The Mac retest is selected by default. The tables order sites by HTTP Archive popularity and compare paired prefetch off and on timings within each browser. The Mac study also shows pairs with prefetch off in both arms. An observed difference between the two Linux browser effects appears only for a common destination.
+The Timings table groups the Mac retest and Linux CI screen by site, ordered by HTTP Archive popularity. Each browser row names its run. The Mac rows include the A/A control, with prefetch off in both arms. Faster-browser labels compare Chrome and Nightly measurements for a common destination within the Linux screen. The CSV includes each row's run and browser build. Run details link to each study's JSON.
 
-The view loads the selected metric alongside the run manifest. Expanding a site fetches its sample batch. To rebuild the dashboard data from the full published Linux run and the local Mac study, load the publication category lists as for the crawl publisher, then run:
+The view loads the selected metric and manifest for each run. Expanding a site fetches the corresponding sample batches. To rebuild the dashboard data from the full published Linux run and the local Mac study, load the publication category lists as for the crawl publisher, then run:
 
 ```sh
 node crawler/build-timing-view.mjs timing-report.json PATH_TO_MAC_RETEST_JSON PATH_TO_MAC_STUDY_SUMMARY_JSON

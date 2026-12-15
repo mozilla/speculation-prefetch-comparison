@@ -377,30 +377,13 @@ thead th, td { color: var(--muted); }
 .difference-status { font-weight: 600; }
 .difference-empty { margin-block-start: .6rem; }
 
-.timing-runs {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: .16rem;
-  padding: .16rem;
-  margin-block-end: .65rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--inset);
-}
-.timing-runs a {
-  padding: .34rem .75rem;
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: .81rem;
-  font-weight: 650;
-  text-decoration: none;
-}
-.timing-runs a:hover { color: var(--text); }
-.timing-runs a[aria-current] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); }
 .timing-run-card { margin-block-end: .55rem; }
-#timing-run-meta, #timing-status { font-size: .78rem; }
+#timing-status { font-size: .78rem; }
 #timing-status:empty { display: none; }
-#timing-summary { display: flex; flex-wrap: wrap; gap: .4rem; margin-block-start: .5rem; }
+#timing-summary { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap: .55rem; }
+.timing-summary-run > h2, .timing-study-detail > h3, .timing-distribution > h3 { font-size: .84rem; }
+.timing-summary-run > p { margin-block: .15rem .35rem; font-size: .76rem; }
+.timing-summary-items { display: flex; flex-wrap: wrap; gap: .35rem; }
 .timing-summary-item {
   display: flex;
   flex: 1 1 16rem;
@@ -419,6 +402,13 @@ thead th, td { color: var(--muted); }
 .timing-run-detail dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .5rem .7rem; }
 .timing-run-detail dt { font-weight: 650; }
 .timing-run-detail dd { margin: 0; color: var(--muted); }
+.timing-study-detail + .timing-study-detail, .timing-distribution + .timing-distribution {
+  border-block-start: 1px solid var(--line);
+  margin-block-start: .6rem;
+  padding-block-start: .5rem;
+}
+.timing-study-detail dl, .timing-distribution > h3 { margin-block: .3rem; }
+.timing-study-detail > p { margin-block-start: .3rem; color: var(--muted); }
 #timing-method { max-inline-size: 100ch; color: var(--muted); }
 .timing-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-end: .5rem; }
 .timing-controls input { inline-size: 11rem; }
@@ -469,12 +459,15 @@ button.timing-toggle:not(:disabled):hover { box-shadow: none; }
 .timing-site-rank { font: .68rem system-ui, sans-serif; margin-block-start: .11rem; }
 .timing-number { color: var(--text); text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .timing-browser, .timing-delta, .timing-verdict { color: var(--status-color,var(--text)); }
+.timing-browser > small { font-size: .72rem; }
+.timing-target-path { overflow-wrap: anywhere; }
 .timing-control { background: color-mix(in srgb,var(--inset) 65%,transparent); }
 .timing-delta:is(.fail,.both) { background: color-mix(in srgb,var(--status-color) 12%,var(--surface)); font-weight: 650; }
 .timing-verdict { font-weight: 600; }
 .timing-case { min-inline-size: 0; padding: .55rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface); }
 .timing-case + .timing-case { margin-block-start: .45rem; }
 .timing-case h3 { font: 650 .8rem var(--mono); overflow-wrap: anywhere; }
+.timing-evidence-run { font-size: .72rem; font-weight: 650; margin-block-end: .2rem; }
 .timing-context { margin-block: .15rem .4rem; }
 .timing-evidence-panels { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,24rem),1fr)); gap: .5rem; }
 .timing-sample-panel { min-inline-size: 0; overflow-x: auto; border: 1px solid var(--line); border-radius: .4rem; }

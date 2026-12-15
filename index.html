@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=prefetch-effects">
-  <script type="module" src="dashboard.js?v=faster-browser"></script>
+  <link rel="stylesheet" href="styles.css?v=combined-timings">
+  <script type="module" src="dashboard.js?v=combined-timings"></script>
 </head>
 <body>
   <header class="topbar">
@@ -163,22 +163,16 @@
         <section class="section" id="timings" data-view="timings" aria-labelledby="timings-title">
           <div class="section-heading">
             <h1 id="timings-title">Prefetch impact on navigation</h1>
-            <a id="timing-download" class="glass" hidden>Timing JSON</a>
           </div>
-          <nav class="timing-runs" aria-label="Timing runs">
-            <a href="?timing-run=mac-retest#timings" data-timing-run="mac-retest">Mac retest</a>
-            <a href="?timing-run=linux-ci#timings" data-timing-run="linux-ci">Linux CI screen</a>
-          </nav>
           <p id="timing-status" role="status" class="muted"></p>
           <div id="timing-results" hidden>
-            <section class="scope-card timing-run-card" aria-label="Timing run summary">
-              <p id="timing-run-meta" class="muted"></p>
+            <section class="scope-card timing-run-card" aria-label="Timing run summaries">
               <div id="timing-summary"></div>
               <div class="timing-support">
                 <details class="inventory timing-run-detail">
                   <summary>Run details and measurement method</summary>
-                  <dl id="timing-metadata"></dl>
-                  <p id="timing-method"></p>
+                  <div id="timing-metadata"></div>
+                  <p id="timing-method">Each pair replays the same link in fresh browser contexts with alternating arm order. One warm-up pair is discarded. Paired Δ is the median of each on − off difference. A/A compares two runs with prefetch off. Confidence intervals require six usable pairs. Missed deadlines and mixed destinations are inconclusive. Faster-browser labels compare prefetch-on medians for the same destination within the Linux CI screen.</p>
                 </details>
                 <details class="inventory timing-run-detail">
                   <summary>Observed paired delta distribution</summary>

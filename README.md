@@ -31,7 +31,7 @@ Pass `--url https://example.com/` one or more times to replay a hand-picked coho
 
 ### Daily archive crawl
 
-The **Daily prefetch crawl** workflow runs at 9:23 a.m. Toronto time. It can also be dispatched manually from Actions. It replays the original 4,033 HTTP Archive entries on Linux with one downloaded Nightly build shared by all shards and Chrome for Testing pinned to 158.0.8127.108. Each dated report becomes the default dashboard run.
+The **Daily prefetch crawl** workflow runs at 9:23 a.m. Toronto time. It can also be dispatched manually from Actions. It replays the original 4,033 HTTP Archive entries on Linux with one downloaded Nightly build shared by all shards and Chrome for Testing pinned to 158.0.8127.108. Each browser pair processes at most 20 entries before restarting to avoid Firefox browsing-context timeouts on long replays. Each dated report becomes the default dashboard run.
 
 Repository secrets `DAILY_CRAWL_COHORT_1` and `DAILY_CRAWL_COHORT_2` contain consecutive parts of the base64-encoded, gzip-compressed original discovery JSON. The runner verifies its checksum before replay. `DAILY_CRAWL_ARTIFACT_KEY` is a 32-byte hex key for encrypting raw shard artifacts until aggregation. The merge checks that all entries and browser builds match. The publication policy sanitizes the report before it is committed, and the Pages workflow deploys the dashboard from `main`.
 

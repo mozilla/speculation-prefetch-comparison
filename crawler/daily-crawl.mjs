@@ -11,6 +11,7 @@ const cohortSize = 4033;
 const cohortHash = 'bd07394b94c711bbc33cd286a382c01f5ac84cdf2c5c58e24bd337eae2ae9de9';
 const shardCount = 16;
 const workers = 3;
+const entriesPerBrowserPair = 20;
 const dwellMs = 1600;
 const buildFields = ['chrome','firefox','timing','dwellMs'];
 const readJson = async path => JSON.parse(await readFile(path,'utf8'));
@@ -47,7 +48,7 @@ async function crawl(rows,discovery,name) {
   const input = join(output,'discovery.json');
   await writeJson(input,{...discovery,rows});
   const args = ['crawler/crawl.mjs','--output',output,'--discovery',input,
-    '--limit',String(rows.length),'--workers',String(workers),'--dwell',String(dwellMs),
+    '--limit',String(rows.length),'--workers','1','--dwell',String(dwellMs),
     ...rows.flatMap(row=>['--url',row.url])];
   const log = await open(join(output,'crawl.log'),'w',0o600);
   try {
@@ -65,13 +66,37 @@ async function crawl(rows,discovery,name) {
   return run;
 }
 
+async function crawlBatches(rows,discovery,phase) {
+  const batches = Array.from({length:Math.ceil(rows.length/entriesPerBrowserPair)},(_,index)=>{
+    const start = index*entriesPerBrowserPair;
+    return rows.slice(start,start+entriesPerBrowserPair);
+  });
+  const runs = new Array(batches.length);
+  await Promise.all(Array.from({length:Math.min(workers,batches.length)},async (_,worker)=>{
+    for (let index=worker; index<batches.length; index+=workers) {
+      const run = await crawl(batches[index],discovery,phase+'-'+index);
+      runs[index] = run;
+      console.log(JSON.stringify({phase,batch:index+1,batches:batches.length,entries:run.sites.length,
+        replayErrors:run.sites.filter(site=>site.coverage === 'Replay error').length}));
+    }
+  }));
+  const reference = runs[0];
+  for (const run of runs) sameBuild(run,reference);
+  return {
+    ...reference,
+    startedAt:runs.map(run=>run.startedAt).sort()[0],
+    completedAt:runs.map(run=>run.completedAt).sort().at(-1),
+    sites:runs.flatMap(run=>run.sites),
+  };
+}
+
 async function crawlShard(shard) {
   const discovery = await readJson(cohortPath);
   const rows = discovery.rows.filter((_,index)=>index%shardCount === shard);
-  const run = await crawl(rows,discovery,'replay');
+  const run = await crawlBatches(rows,discovery,'replay');
   const errors = new Set(run.sites.filter(site=>site.coverage === 'Replay error').map(site=>site.url));
   if (errors.size) {
-    const retry = await crawl(rows.filter(row=>errors.has(row.url)),discovery,'retry');
+    const retry = await crawlBatches(rows.filter(row=>errors.has(row.url)),discovery,'retry');
     sameBuild(retry,run);
     const retries = new Map(retry.sites.map(site=>[site.url,site]));
     run.sites = run.sites.map(site=>retries.has(site.url) ? {...retries.get(site.url),attemptCount:2} : site);

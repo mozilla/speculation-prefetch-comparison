@@ -29,6 +29,12 @@ Pass `--url https://example.com/` one or more times to replay a hand-picked coho
 
 [The optional HTTP Archive query](crawler/http-archive.sql) adapts the [2025 Web Almanac query](https://github.com/HTTPArchive/almanac.httparchive.org/blob/main/sql/2025/performance/speculation_rules_rank.sql) for selecting desktop candidates that already advertise prefetch. Dry-run it with your BigQuery project and `crawl_date` and `max_rank` parameters before setting a byte limit. Save a JSON result from `bq --format=json query` and pass it to `discover.mjs` in place of the Tranco CSV, with the crawl date in place of the list ID. The dated November 30 run used Tranco and live HTTP screening.
 
+### Daily archive crawl
+
+The **Daily prefetch crawl** workflow runs at 9:23 a.m. Toronto time. It can also be dispatched manually from Actions. It replays the original 4,033 HTTP Archive entries on Linux with one downloaded Nightly build shared by all shards and Chrome for Testing pinned to 158.0.8127.108. Each dated report becomes the default dashboard run.
+
+Repository secrets `DAILY_CRAWL_COHORT_1` and `DAILY_CRAWL_COHORT_2` contain consecutive parts of the base64-encoded, gzip-compressed original discovery JSON. The runner verifies its checksum before replay. `DAILY_CRAWL_ARTIFACT_KEY` is a 32-byte hex key for encrypting raw shard artifacts until aggregation. The merge checks that all entries and browser builds match. The publication policy sanitizes the report before it is committed, and the Pages workflow deploys the dashboard from `main`.
+
 ## Controls
 
 The crawler samples `deliveryType` on the new top-level document. A `navigational-prefetch` marker on the expected destination confirms reuse immediately. Other observations require the load event to finish. If the measurement times out, reuse stays unobserved.

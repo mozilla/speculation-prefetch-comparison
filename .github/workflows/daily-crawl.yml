@@ -1,0 +1,192 @@
+name: Daily prefetch crawl
+
+on:
+  schedule:
+    - cron: '23 9 * * *'
+      timezone: America/Toronto
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-prefetch-crawl
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      run_id: ${{ steps.plan.outputs.run_id }}
+    steps:
+      - id: plan
+        run: |
+          node -p '"shards=" + JSON.stringify(Array.from({length:16}, (_, i) => i))' >> "$GITHUB_OUTPUT"
+          printf 'run_id=%s-daily-%s\n' "$(TZ=America/Toronto date +%F)" "$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+      - name: Download one Nightly build for every shard
+        run: |
+          curl -fsSL --retry 4 --retry-all-errors --max-time 180 \
+            'https://download.mozilla.org/?product=firefox-nightly-latest-ssl&os=linux64&lang=en-US' \
+            -o firefox.tar.xz
+          tar -xOf firefox.tar.xz firefox/application.ini | awk -F= '/^(BuildID|Version)=/{print}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly
+          path: firefox.tar.xz
+          compression-level: 0
+          retention-days: 2
+          overwrite: true
+
+  replay:
+    name: Replay shard ${{ matrix.shard }}
+    needs: prepare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        shard: ${{ fromJSON(needs.prepare.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: nightly
+          path: .work/browsers
+      - name: Install the pinned browsers
+        run: |
+          curl -fsSL --retry 4 --retry-all-errors --max-time 180 \
+            'https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.108/linux64/chrome-linux64.zip' \
+            -o .work/browsers/chrome.zip
+          unzip -q .work/browsers/chrome.zip -d .work/browsers
+          tar -xJf .work/browsers/firefox.tar.xz -C .work/browsers
+          printf 'CHROME_BIN=%s\n' "$PWD/.work/browsers/chrome-linux64/chrome" >> "$GITHUB_ENV"
+          printf 'FIREFOX_BIN=%s\n' "$PWD/.work/browsers/firefox/firefox" >> "$GITHUB_ENV"
+          npm ci --prefix crawler
+      - name: Restore the original archive cohort
+        env:
+          DAILY_CRAWL_COHORT_1: ${{ secrets.DAILY_CRAWL_COHORT_1 }}
+          DAILY_CRAWL_COHORT_2: ${{ secrets.DAILY_CRAWL_COHORT_2 }}
+        run: node crawler/daily-crawl.mjs cohort
+      - name: Replay assigned entries
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: node crawler/daily-crawl.mjs crawl "$SHARD"
+      - name: Encrypt the shard results for aggregation
+        env:
+          SHARD: ${{ matrix.shard }}
+          DAILY_CRAWL_ARTIFACT_KEY: ${{ secrets.DAILY_CRAWL_ARTIFACT_KEY }}
+        run: node crawler/daily-crawl.mjs seal "$SHARD"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crawl-shard-${{ matrix.shard }}
+          path: .work/daily-crawl/shard-${{ matrix.shard }}.bin
+          if-no-files-found: error
+          include-hidden-files: true
+          compression-level: 0
+          retention-days: 2
+          overwrite: true
+
+  sanitize:
+    needs: [prepare, replay]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: crawl-shard-*
+          path: .work/daily-crawl/shards
+          merge-multiple: true
+      - name: Restore the original archive cohort
+        env:
+          DAILY_CRAWL_COHORT_1: ${{ secrets.DAILY_CRAWL_COHORT_1 }}
+          DAILY_CRAWL_COHORT_2: ${{ secrets.DAILY_CRAWL_COHORT_2 }}
+        run: node crawler/daily-crawl.mjs cohort
+      - name: Check coverage and merge the crawl
+        env:
+          DAILY_CRAWL_ARTIFACT_KEY: ${{ secrets.DAILY_CRAWL_ARTIFACT_KEY }}
+        run: node crawler/daily-crawl.mjs merge
+      - name: Build the public report
+        env:
+          RUN_ID: ${{ needs.prepare.outputs.run_id }}
+        run: |
+          npm ci --prefix crawler
+          mkdir -p .work/publication-categories
+          for category in nsfw gambling; do
+            curl -fsSL --retry 4 --retry-all-errors --max-time 90 \
+              "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/$category-onlydomains.txt" \
+              -o ".work/publication-categories/$category.txt"
+          done
+          curl -fsSL --retry 4 --retry-all-errors --max-time 90 \
+            'https://nsfw.oisd.nl/' -o .work/publication-categories/oisd-nsfw.txt
+          if ! node crawler/publish-run.mjs "$RUN_ID" "${RUN_ID:0:10} · Daily archive crawl" \
+            .work/daily-crawl/run.json .work/daily-crawl/discovery.json > .work/daily-crawl/publish.log 2>&1; then
+            echo 'The report could not be built with the publication policy.'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-crawl-report
+          path: runs/${{ needs.prepare.outputs.run_id }}/report.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    needs: [prepare, sanitize]
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-crawl-report
+          path: .work/daily-crawl/public
+      - name: Add the dated report to the dashboard
+        env:
+          RUN_ID: ${{ needs.prepare.outputs.run_id }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3; do
+            git fetch --depth=1 origin main
+            git switch --detach FETCH_HEAD
+            mkdir -p "runs/$RUN_ID"
+            cp .work/daily-crawl/public/report.json "runs/$RUN_ID/report.json"
+            node crawler/index-runs.mjs "$RUN_ID"
+            git add "runs/$RUN_ID/report.json" runs/index.json index.html
+            if git diff --cached --quiet; then
+              exit 0
+            fi
+            git commit -m "Publish $RUN_ID"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+          done
+          exit 1
+
+  deploy:
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

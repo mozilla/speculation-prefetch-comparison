@@ -1,0 +1,42 @@
+name: Publish dashboard
+
+on:
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dashboard-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Assemble the dashboard
+        run: |
+          mkdir -p .work/pages
+          git archive HEAD -- index.html dashboard.js styles.css report-metrics.mjs \
+            timing-comparison.mjs timing-view.mjs timing-report.json runs timings \
+            crawler README.md .nojekyll | tar -x -C .work/pages
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .work/pages
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -72,3 +72,5 @@ try {
 } finally {
   await Promise.allSettled(all.map(browser=>browser.stop()));
 }
+await new Promise(resolve=>process.stdout.write('',resolve));
+process.exit(0);

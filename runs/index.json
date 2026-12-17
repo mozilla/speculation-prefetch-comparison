@@ -1,6 +1,21 @@
 {
-  "latest": "2026-12-09-http-archive",
+  "latest": "2026-12-17-daily-50136811398",
   "runs": [
+    {
+      "id": "2026-12-17-daily-50136811398",
+      "label": "2026-12-17 · Daily archive crawl",
+      "startedAt": "2026-12-17T19:21:04.981Z",
+      "firefox": "164.0a1",
+      "firefoxId": "20261217094530",
+      "chrome": "158.0.8127.108",
+      "methodology": "activation",
+      "source": "HTTP Archive desktop crawl 2026-11-01 · 4,033 screened sites",
+      "chromeUsedSites": 788,
+      "firefoxUsedSites": 757,
+      "gapSites": 22,
+      "reuseGapSites": 21,
+      "prefetchOnlyGapSites": 1
+    },
     {
       "id": "2026-12-09-http-archive",
       "label": "Dec 9 · HTTP Archive replay",
@@ -14,7 +29,12 @@
       "firefoxUsedSites": 1322,
       "gapSites": 47,
       "reuseGapSites": 44,
-      "prefetchOnlyGapSites": 3
+      "prefetchOnlyGapSites": 3,
+      "comparison": {
+        "pairs": 360,
+        "earlierGaps": 10,
+        "latestGaps": 8
+      }
     },
     {
       "id": "2026-12-01-ranked",

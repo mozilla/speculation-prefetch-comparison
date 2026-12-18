@@ -1,6 +1,21 @@
 {
-  "latest": "2026-12-17-daily-50145137729",
+  "latest": "2026-12-18-daily-50315042000",
   "runs": [
+    {
+      "id": "2026-12-18-daily-50315042000",
+      "label": "2026-12-18 · Daily archive crawl",
+      "startedAt": "2026-12-18T14:25:59.700Z",
+      "firefox": "164.0a1",
+      "firefoxId": "20261218095847",
+      "chrome": "158.0.8127.108",
+      "methodology": "activation",
+      "source": "HTTP Archive desktop crawl 2026-11-01 · 4,033 screened sites",
+      "chromeUsedSites": 1345,
+      "firefoxUsedSites": 1270,
+      "gapSites": 51,
+      "reuseGapSites": 48,
+      "prefetchOnlyGapSites": 3
+    },
     {
       "id": "2026-12-17-daily-50145137729",
       "label": "2026-12-17 · Daily archive crawl",
@@ -14,7 +29,12 @@
       "firefoxUsedSites": 1271,
       "gapSites": 48,
       "reuseGapSites": 45,
-      "prefetchOnlyGapSites": 3
+      "prefetchOnlyGapSites": 3,
+      "comparison": {
+        "pairs": 933,
+        "earlierGaps": 30,
+        "latestGaps": 33
+      }
     },
     {
       "id": "2026-12-17-daily-50136811398",
@@ -29,7 +49,12 @@
       "firefoxUsedSites": 757,
       "gapSites": 22,
       "reuseGapSites": 21,
-      "prefetchOnlyGapSites": 1
+      "prefetchOnlyGapSites": 1,
+      "comparison": {
+        "pairs": 541,
+        "earlierGaps": 13,
+        "latestGaps": 13
+      }
     },
     {
       "id": "2026-12-09-http-archive",
@@ -46,9 +71,9 @@
       "reuseGapSites": 44,
       "prefetchOnlyGapSites": 3,
       "comparison": {
-        "pairs": 669,
+        "pairs": 664,
         "earlierGaps": 19,
-        "latestGaps": 17
+        "latestGaps": 20
       }
     },
     {

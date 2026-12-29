@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0,1,2,3,4,5,6,7,8,9]
+        shard: [0]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,10 +51,12 @@ jobs:
           printf 'BEFORE_BIN=%s\n' "$PWD/.work/before/firefox/firefox" >> "$GITHUB_ENV"
           printf 'AFTER_BIN=%s\n' "$PWD/.work/after/firefox/firefox" >> "$GITHUB_ENV"
           npm ci --prefix crawler
-      - name: Replay the same target four times per Nightly build
+      - name: Repeat Young Machine twelve times per Nightly build
         shell: bash
         env:
           SHARD: ${{ matrix.shard }}
+          TARGET_SITE: young-machine.com
+          ROUNDS: '12'
         run: node crawler/dec29-gap-audit.mjs | tee replay.jsonl
       - uses: actions/upload-artifact@v4
         with:

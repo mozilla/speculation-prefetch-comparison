@@ -14,11 +14,16 @@ assert.equal(new Set(fresh.map(row=>siteKey(row.site))).size,20);
 assert.equal(fresh.length,20);
 assert.equal(prior.meta.chrome,current.meta.chrome);
 assert.equal(prior.meta.dwellMs,current.meta.dwellMs);
+const rounds = Number(process.env.ROUNDS ?? 4);
+assert.ok(Number.isInteger(rounds) && rounds>0 && rounds%2===0);
+const targetSite = process.env.TARGET_SITE;
+const cases = targetSite ? fresh.filter(row=>siteKey(row.site)===targetSite) : fresh.filter((_,index)=>index%10===shard);
+assert.equal(cases.length,targetSite ? 1 : 2);
 
 const summary = observation=>({outcome:observation.outcome,http:observation.http,
   error:/^NS_[A-Z_]+$/.test(observation.detail) ? observation.detail : undefined,
   state:observation.activation.state,delivery:observation.activation.deliveryType});
-for (const row of fresh.filter((_,index)=>index%10===shard)) {
+for (const row of cases) {
   const site = siteKey(row.site);
   const browsers = [];
   try {
@@ -33,7 +38,7 @@ for (const row of fresh.filter((_,index)=>index%10===shard)) {
       assert.equal(browser.build.id,report.meta.firefoxId);
       nightly.push(browser);
     }
-    for (let round=1;round<=4;round++) {
+    for (let round=1;round<=rounds;round++) {
       for (const index of round%2 ? [0,1] : [1,0]) {
         const build = index===0 ? 'before' : 'after';
         try {

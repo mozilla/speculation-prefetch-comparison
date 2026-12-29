@@ -1,0 +1,38 @@
+name: Diagnose CI timing startup
+
+on:
+  push:
+    branches: ['codex/ci-timing-startup-audit']
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: timing-nightly
+          path: .work/browsers
+          run-id: 52540235778
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install the original builds
+        run: |
+          curl -fsSL --retry 3 --max-time 120 \
+            'https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.108/linux64/chrome-linux64.zip' \
+            -o .work/browsers/chrome.zip
+          unzip -q .work/browsers/chrome.zip -d .work/browsers
+          tar -xJf .work/browsers/firefox.tar.xz -C .work/browsers
+          printf 'CHROME_BIN=%s\n' "$PWD/.work/browsers/chrome-linux64/chrome" >> "$GITHUB_ENV"
+          printf 'FIREFOX_BIN=%s\n' "$PWD/.work/browsers/firefox/firefox" >> "$GITHUB_ENV"
+          npm ci --prefix crawler
+      - run: node crawler/timing-smoke.mjs

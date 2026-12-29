@@ -199,7 +199,7 @@ async function verifyCleanProfile(chrome, rpc) {
     return;
   }
   const {contexts} = await rpc.call('browsingContext.getTree', {'moz:scope':'chrome',maxDepth:0});
-  const {result} = await rpc.call('script.evaluate', {
+  const verification = await rpc.call('script.evaluate', {
     target:{context:contexts[0].context},awaitPromise:true,
     expression:`(async () => {
       const {AddonManager}=ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
@@ -207,7 +207,19 @@ async function verifyCleanProfile(chrome, rpc) {
       return extensions.every(addon=>!addon.isActive || addon.isBuiltin || addon.isSystem);
     })()`,
   });
-  if (result?.value !== true) throw Error('Could not verify a clean Firefox timing profile');
+  if (verification.result?.value !== true) {
+    console.log(JSON.stringify({verification}));
+    const addons = await rpc.call('script.evaluate', {
+      target:{context:contexts[0].context},awaitPromise:true,
+      expression:`(async () => {
+        const {AddonManager}=ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
+        const extensions=await AddonManager.getAddonsByTypes(['extension']);
+        return JSON.stringify(extensions.filter(addon=>addon.isActive).map(addon=>({id:addon.id,builtin:addon.isBuiltin,system:addon.isSystem})));
+      })()`,
+    });
+    console.log(JSON.stringify({addons}));
+    throw Error('Could not verify a clean Firefox timing profile');
+  }
 }
 
 const clickChannel = 'prefetchTimingClick';

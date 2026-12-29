@@ -7,8 +7,9 @@ const input = join(root,'cases.json');
 const output = join(root,'run.json');
 const log = join(root,'run.log');
 const args = ['crawler/measure.mjs','--screen','--output',output,'--browser-batch','7'];
-if (process.env.MODE==='sample') {
-  const cases = JSON.parse(await readFile(input,'utf8')).filter((_,index)=>index%48===5).slice(0,16);
+const isolated = process.env.MODE==='isolated';
+if (process.env.MODE==='sample' || isolated) {
+  const cases = JSON.parse(await readFile(input,'utf8')).filter((_,index)=>index%48===5).slice(0,isolated ? 8 : 16);
   const sample = join(root,'sample.json');
   await writeFile(sample,JSON.stringify(cases),{mode:0o600});
   args.push('--cases',sample);
@@ -22,19 +23,26 @@ async function progress() {
     firefox:files.filter(file=>/^firefox-\d+\.json$/.test(file)).length}));
 }
 
-const handle = await open(log,'w',0o600);
-let code;
-const timer = setInterval(()=>void progress(),90_000);
-try {
-  const child = spawn(process.execPath,args,{stdio:['ignore',handle.fd,handle.fd]});
-  code = await new Promise((resolve,reject)=>{
-    child.once('error',reject);
-    child.once('exit',(code,signal)=>resolve(code ?? signal));
-  });
-} finally {
-  clearInterval(timer);
-  await handle.close();
+async function measure(extra = []) {
+  const handle = await open(log,'a',0o600);
+  const timer = setInterval(()=>void progress(),90_000);
+  try {
+    const child = spawn(process.execPath,[...args,...extra],{stdio:['ignore',handle.fd,handle.fd]});
+    return await new Promise((resolve,reject)=>{
+      child.once('error',reject);
+      child.once('exit',(code,signal)=>resolve(code ?? signal));
+    });
+  } finally {
+    clearInterval(timer);
+    await handle.close();
+  }
 }
+let code;
+if (isolated) {
+  code = await measure(['--engine','firefox']);
+  await progress();
+  if (code===0) code = await measure(['--engine','chrome','--resume']);
+} else code = await measure();
 await progress();
 if (code!==0) {
   const contents = await readFile(log,'utf8');

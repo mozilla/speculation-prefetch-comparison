@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [sample, shard]
+        mode: [isolated]
     steps:
       - uses: actions/checkout@v4
         with:

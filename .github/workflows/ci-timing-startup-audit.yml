@@ -10,8 +10,13 @@ permissions:
 
 jobs:
   diagnose:
+    name: ${{ matrix.mode }} timing diagnosis
     runs-on: ubuntu-22.04
-    timeout-minutes: 8
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [sample, shard]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,4 +40,13 @@ jobs:
           printf 'CHROME_BIN=%s\n' "$PWD/.work/browsers/chrome-linux64/chrome" >> "$GITHUB_ENV"
           printf 'FIREFOX_BIN=%s\n' "$PWD/.work/browsers/firefox/firefox" >> "$GITHUB_ENV"
           npm ci --prefix crawler
-      - run: node crawler/timing-smoke.mjs
+      - name: Restore the screened timing cases
+        env:
+          ARCHIVE_TIMING_CASES_1: ${{ secrets.ARCHIVE_TIMING_CASES_1 }}
+          ARCHIVE_TIMING_CASES_2: ${{ secrets.ARCHIVE_TIMING_CASES_2 }}
+          ARCHIVE_TIMING_CASES_3: ${{ secrets.ARCHIVE_TIMING_CASES_3 }}
+        run: node crawler/archive-timing-artifacts.mjs cohort
+      - name: Measure with progress and safe error reporting
+        env:
+          MODE: ${{ matrix.mode }}
+        run: node crawler/timing-ci-diagnosis.mjs

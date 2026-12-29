@@ -14,10 +14,17 @@ jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
       build: ${{ steps.nightly.outputs.build }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - id: plan
         run: node -p '"shards=" + JSON.stringify(Array.from({length:48}, (_, i) => i + 1))' >> "$GITHUB_OUTPUT"
       - name: Download one Nightly build for every shard
@@ -28,6 +35,17 @@ jobs:
           build=$(tar -xOf firefox.tar.xz firefox/application.ini | awk -F= '/^BuildID=/{print $2}')
           [[ "$build" =~ ^[0-9]{14}$ ]]
           printf 'build=%s\n' "$build" >> "$GITHUB_OUTPUT"
+      - name: Check the exact browser builds with a localhost timing pair
+        run: |
+          mkdir -p .work/browsers
+          curl -fsSL --retry 4 --retry-all-errors --max-time 180 \
+            'https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.108/linux64/chrome-linux64.zip' \
+            -o .work/browsers/chrome.zip
+          unzip -q .work/browsers/chrome.zip -d .work/browsers
+          tar -xJf firefox.tar.xz -C .work/browsers
+          npm ci --prefix crawler
+          CHROME_BIN="$PWD/.work/browsers/chrome-linux64/chrome" \
+            FIREFOX_BIN="$PWD/.work/browsers/firefox/firefox" node crawler/timing-smoke.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: timing-nightly
@@ -73,20 +91,36 @@ jobs:
           ARCHIVE_TIMING_CASES_2: ${{ secrets.ARCHIVE_TIMING_CASES_2 }}
           ARCHIVE_TIMING_CASES_3: ${{ secrets.ARCHIVE_TIMING_CASES_3 }}
         run: node crawler/archive-timing-artifacts.mjs cohort
-      - name: Measure prefetch on and off serially
+      - name: Measure prefetch on and off in separate browser phases
         env:
           SHARD: ${{ matrix.shard }}
         run: |
           umask 077
+          shopt -s nullglob
           root=.work/archive-timing
           args=(--screen --cases "$root/cases.json" --shard "$SHARD/48" --output "$root/run.json" --browser-batch 7)
-          if ! node crawler/measure.mjs "${args[@]}" > "$root/run.log" 2>&1; then
-            echo 'Restarting this shard from its timing checkpoints.'
-            if ! node crawler/measure.mjs "${args[@]}" --resume >> "$root/run.log" 2>&1; then
-              echo 'The timing shard failed after retry.'
-              exit 1
+          checkpoints() {
+            local chrome=("$root/run.json.progress"/chrome-[0-9]*.json)
+            local firefox=("$root/run.json.progress"/firefox-[0-9]*.json)
+            printf 'Saved cases in shard %s: Firefox %s, Chrome %s\n' "$SHARD" "${#firefox[@]}" "${#chrome[@]}"
+          }
+          measure() {
+            local engine=$1
+            shift
+            echo "Measuring $engine."
+            if ! node crawler/measure.mjs "${args[@]}" --engine "$engine" "$@" > "$root/$engine.log" 2>&1; then
+              checkpoints
+              echo "Restarting the $engine phase from its checkpoints."
+              if ! node crawler/measure.mjs "${args[@]}" --engine "$engine" --resume >> "$root/$engine.log" 2>&1; then
+                checkpoints
+                echo "The $engine phase failed after retry."
+                exit 1
+              fi
             fi
-          fi
+            checkpoints
+          }
+          measure firefox
+          measure chrome --resume
           node -p 'JSON.stringify({timingCases:new Set(require("./.work/archive-timing/run.json").results.map(row=>row.caseIndex)).size})'
       - name: Encrypt the raw timing results
         env:

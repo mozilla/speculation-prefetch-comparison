@@ -332,7 +332,7 @@ async function prepareClick(pages, url, label, points) {
   return confirmed.every(Boolean);
 }
 
-export async function replay(entry, browsers, dwellMs, raw) {
+export async function replay(entry, browsers, dwellMs, raw, targetUrl) {
   const offsets=await browsers[1].logOffsets();
   const pages=[];
   try {
@@ -349,7 +349,7 @@ export async function replay(entry, browsers, dwellMs, raw) {
     record.candidates=candidates.length;
     record.sameSiteCandidates=candidates.filter(c=>c.scope==='Same-site cross-origin').length;
     record.coverage=prefetchRules.length?'Rules found':'Prefetch rule unobserved';
-    const candidatesToTry=selectCandidates(candidates,cdoc,fdoc);
+    const candidatesToTry=selectCandidates(targetUrl ? candidates.filter(candidate=>candidate.url===targetUrl) : candidates,cdoc,fdoc);
     const selection=await matchCandidate(candidatesToTry,pages);
     if(!selection) {
       if(candidates.length) record.coverage='No equivalent visible link';

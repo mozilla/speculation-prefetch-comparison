@@ -1,0 +1,65 @@
+name: Compare December 28 and 29 prefetch gaps
+
+on:
+  push:
+    branches: ['codex/dec29-prefetch-gap-audit']
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    name: Gap replay ${{ matrix.shard }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: nightly
+          path: .work/before
+          run-id: 52315171081
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: nightly
+          path: .work/after
+          run-id: 52540903904
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install the builds and load the two public reports
+        run: |
+          for day in before after; do
+            tar -xJf ".work/$day/firefox.tar.xz" -C ".work/$day"
+          done
+          base=https://mozilla.github.io/speculation-prefetch-comparison/runs
+          curl -fsSL --retry 4 --retry-all-errors --max-time 90 "$base/2026-12-28-daily-52315171081/report.json" -o .work/before.json
+          curl -fsSL --retry 4 --retry-all-errors --max-time 90 "$base/2026-12-29-daily-52540903904/report.json" -o .work/after.json
+          curl -fsSL --retry 4 --retry-all-errors --max-time 90 \
+            'https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.108/linux64/chrome-linux64.zip' -o .work/chrome.zip
+          unzip -q .work/chrome.zip -d .work
+          printf 'CHROME_BIN=%s\n' "$PWD/.work/chrome-linux64/chrome" >> "$GITHUB_ENV"
+          printf 'BEFORE_BIN=%s\n' "$PWD/.work/before/firefox/firefox" >> "$GITHUB_ENV"
+          printf 'AFTER_BIN=%s\n' "$PWD/.work/after/firefox/firefox" >> "$GITHUB_ENV"
+          npm ci --prefix crawler
+      - name: Replay the same target four times per Nightly build
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: node crawler/dec29-gap-audit.mjs | tee replay.jsonl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: replay-${{ matrix.shard }}
+          path: replay.jsonl
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true

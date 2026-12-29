@@ -234,6 +234,12 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     ]);
     metadata.push(['Trials incomplete',number(manifest.incomplete) + ' of ' + number(manifest.trials) + ' · ' + proportion.format(manifest.incomplete/manifest.trials)],
       ['Per-navigation window',number(manifest.windowMs/1000)+' s']);
+    if (manifest.coverage) {
+      const {archiveEntries,screened,excluded,timingCases} = manifest.coverage;
+      metadata.push(['Archive entries',number(archiveEntries)+' total · '+number(screened)+' screened · '+number(excluded)+' excluded'],
+        ['Timing targets',number(timingCases)+' attempted · '+number(manifest.cases.length)+' public'],
+        ['Profiles','Fresh profiles with extensions disabled']);
+    }
     if (manifest.replayRecovery) metadata.push(['CI recovery',quantity(manifest.replayRecovery.retried,'site')+' retried · '+number(manifest.replayRecovery.replaced)+' replaced']);
     if (manifest.control && data.noise) {
       metadata.push(['A/A variation across the retest',`${formatTiming(data.noise.p95)} ms at the 95th percentile of absolute paired deltas`],

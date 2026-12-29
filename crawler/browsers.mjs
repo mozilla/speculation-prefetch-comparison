@@ -115,18 +115,23 @@ function withoutGeckoLog(env) {
   return rest;
 }
 
-export async function launch(engine, {disableSpeculation = false, geckoLog = true} = {}) {
+export async function launch(engine, {disableSpeculation = false, geckoLog = true, cleanTiming = false} = {}) {
   const chrome = engine === 'chrome';
   const profile = await mkdtemp(join(tmpdir(), 'speculation-scan-'));
   const port = await unusedPort();
   const log = join(profile, 'network.log');
-  if (disableSpeculation) {
-    if (chrome) {
-      await mkdir(join(profile, 'Default'));
-      await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify({net:{network_prediction_options:2}}));
-    } else {
-      await writeFile(join(profile, 'user.js'), 'user_pref("dom.speculation_rules.enabled", false);\n');
-    }
+  if (chrome && disableSpeculation) {
+    await mkdir(join(profile, 'Default'));
+    await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify({net:{network_prediction_options:2}}));
+  }
+  if (!chrome && (disableSpeculation || cleanTiming)) {
+    const prefs = {
+      ...(disableSpeculation && {'dom.speculation_rules.enabled':false}),
+      ...(cleanTiming && {'extensions.enabledScopes':1, 'extensions.installDistroAddons':false,
+        'extensions.systemAddon.update.enabled':false, 'xpinstall.enabled':false}),
+    };
+    await writeFile(join(profile, 'user.js'), Object.entries(prefs)
+      .map(([name,value])=>`user_pref(${JSON.stringify(name)}, ${value});`).join('\n')+'\n');
   }
   const binary = chrome
     ? process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -134,6 +139,10 @@ export async function launch(engine, {disableSpeculation = false, geckoLog = tru
   const args = chrome
     ? ['--headless', '--window-size=1380,970', '--no-first-run', '--no-default-browser-check', '--user-data-dir=' + profile]
     : ['--headless', '--width=1380', '--height=970', '--profile', profile, '--no-remote', '--remote-allow-system-access'];
+  if (chrome && cleanTiming) {
+    args.push('--disable-extensions','--disable-component-extensions-with-background-pages');
+    if (process.platform === 'darwin') args.push('--use-mock-keychain');
+  }
   const child = spawn(binary, [...args, '--remote-debugging-port=' + port, 'about:blank'], {
     stdio: ['ignore', 'ignore', 'pipe'],
     env: chrome ? process.env : {...geckoLog ? process.env : withoutGeckoLog(process.env), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1',
@@ -168,6 +177,7 @@ export async function launch(engine, {disableSpeculation = false, geckoLog = tru
     if (!rpc) throw new Error(engine + ' did not start: ' + stderr);
     const build = chrome ? await rpc.call('Browser.getVersion')
       : await firefoxBuild(rpc);
+    if (cleanTiming) await verifyCleanProfile(chrome, rpc);
     const version = build.version ?? build.product;
     if (!chrome) await rpc.call('session.subscribe', {
       events: ['network.beforeRequestSent', 'network.responseStarted', 'network.responseCompleted', 'network.fetchError', 'log.entryAdded', 'script.message'],
@@ -180,6 +190,24 @@ export async function launch(engine, {disableSpeculation = false, geckoLog = tru
     await stop();
     throw error;
   }
+}
+
+async function verifyCleanProfile(chrome, rpc) {
+  if (chrome) {
+    const {targetInfos} = await rpc.call('Target.getTargets');
+    if (targetInfos.some(target=>target.url.startsWith('chrome-extension:'))) throw Error('Chrome started an extension');
+    return;
+  }
+  const {contexts} = await rpc.call('browsingContext.getTree', {'moz:scope':'chrome',maxDepth:0});
+  const {result} = await rpc.call('script.evaluate', {
+    target:{context:contexts[0].context},awaitPromise:true,
+    expression:`(async () => {
+      const {AddonManager}=ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
+      const extensions=await AddonManager.getAddonsByTypes(['extension']);
+      return extensions.every(addon=>!addon.isActive || addon.isBuiltin || addon.isSystem);
+    })()`,
+  });
+  if (result?.value !== true) throw Error('Could not verify a clean Firefox timing profile');
 }
 
 const clickChannel = 'prefetchTimingClick';

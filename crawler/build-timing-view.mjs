@@ -5,9 +5,12 @@ import {siteKey} from '../report-metrics.mjs';
 import {loadPublicationPolicy} from './publication-policy.mjs';
 import {reuseGroup, reuseGroups, summarizeGroups, summarizePairs, timingMetrics, timingPairStatus} from './timing-report.mjs';
 
-const [screenPath, retestPath, studyPath] = process.argv.slice(2);
+const [modeOrPath,...paths] = process.argv.slice(2);
+const rawScreen = modeOrPath === '--ci-screen';
+const [screenPath,retestPath,studyPath] = rawScreen ? paths : [modeOrPath,...paths];
 assert.ok(screenPath && Boolean(retestPath) === Boolean(studyPath),
-  'Provide the archived screen and optionally both the raw Mac retest and its study summary');
+  'Provide the archived screen and optional Mac retest and study, or --ci-screen RAW_TIMINGS');
+assert.ok(!rawScreen || paths.length === 1);
 const read = async path => JSON.parse(await readFile(path, 'utf8'));
 const write = async (path, value) => {
   await mkdir(dirname(path), {recursive:true});
@@ -102,16 +105,16 @@ function controlNoise(cases, metric, threshold) {
   return {p95:absolute[Math.ceil(.95*absolute.length)-1] ?? null,blocks,flagged};
 }
 
-async function build(id, run, raw) {
+async function build(id, run, {raw = false,control = false,replaceReport = false} = {}) {
   assert.ok(run.completedAt);
-  const browsers = raw ? ['firefox'] : ['chrome','firefox'];
-  const threshold = raw ? study.threshold : run.screenThresholdMs;
+  const browsers = control ? ['firefox'] : ['chrome','firefox'];
+  const threshold = control ? study.threshold : run.screenThresholdMs;
   let withheld = 0, trials = 0, incomplete = 0;
   const entries = new Map();
   for (const row of run.results) {
     assert.ok(browsers.includes(row.engine));
     assert.equal(row.pairs.length,run.rounds);
-    if (raw) assert.equal(row.controlPairs.length,run.rounds);
+    if (control) assert.equal(row.controlPairs.length,run.rounds);
     const url = publicUrl(row.url), target = publicUrl(row.target);
     if (!url || !target) {
       withheld++;
@@ -120,10 +123,11 @@ async function build(id, run, raw) {
     const key = JSON.stringify([url,target,row.hoverMs]);
     const site = siteKey(url);
     if (!entries.has(key)) entries.set(key, {site,url,target,hoverMs:row.hoverMs,rank:ranks.get(site),
-      inspect:sourceTargets.has(JSON.stringify([url,target])), interrupted:raw && site === study.interruptedSite,rows:{}});
+      inspect:sourceTargets.has(JSON.stringify([url,target])), interrupted:control && site === study.interruptedSite,
+      destinations:new Map(),rows:{}});
     const entry = entries.get(key);
     assert.ok(!entry.rows[row.engine], 'Duplicate timing case');
-    const destinations = new Map();
+    const {destinations} = entry;
     const allPairs = [...row.pairs,...(row.controlPairs ?? [])];
     for (const pair of allPairs) for (const sample of [pair.on,pair.off]) {
       trials++;
@@ -131,20 +135,21 @@ async function build(id, run, raw) {
       if (raw && sample.url && !destinations.has(sample.url)) destinations.set(sample.url,destinations.size+1);
     }
     const pairs = publicPairs(row.pairs,destinations,raw);
-    const controlPairs = raw ? publicPairs(row.controlPairs,destinations,raw,true) : undefined;
+    const controlPairs = control ? publicPairs(row.controlPairs,destinations,raw,true) : undefined;
     const byGroup = Object.fromEntries(groups.map(group=>[group,group === 'all' ? pairs : pairs.filter(pair=>reuseGroup(pair) === group)]));
     entry.rows[row.engine] = {pairs,controlPairs,byGroup,summaries:summarizeGroups(pairs),
       control:controlPairs && summarizePairs(controlPairs)};
   }
   const cases = [...entries.values()].sort((a,b)=>(a.rank ?? Infinity) - (b.rank ?? Infinity) ||
     a.site.localeCompare(b.site,'en') || a.target.localeCompare(b.target,'en') || a.hoverMs-b.hoverMs);
-  const {builds, startedAt, completedAt, hoverMs, rounds, warmupRounds, windowMs, pressMs, replayRecovery} = run;
-  const meta = {id, mode:raw ? 'retest' : 'screen', environment:raw ? 'Local macOS · Apple silicon' : 'Linux · GitHub Actions',
+  const {builds, startedAt, completedAt, hoverMs, rounds, warmupRounds, windowMs, pressMs, replayRecovery,
+    coverage, githubRunIds} = run;
+  const meta = {id, mode:control ? 'retest' : 'screen', environment:control ? 'Local macOS · Apple silicon' : 'Linux · GitHub Actions',
     builds, startedAt, completedAt, hoverMs, rounds, warmupRounds, windowMs, pressMs, replayRecovery,
     sourceRun, rankSource:'HTTP Archive', threshold, browsers, metrics:timingMetrics, groups:reuseGroups,
-    control:raw, trials, incomplete, withheld, publicationCategories:categories};
+    control, trials, incomplete, withheld, publicationCategories:categories, coverage, githubRunIds};
   const root = join('timings',id);
-  const manifest = {...meta,samplesPerFile,cases:cases.map(({rows,...entry})=>({...entry,browsers:browsers.filter(browser=>rows[browser])}))};
+  const manifest = {...meta,samplesPerFile,cases:cases.map(({rows,destinations,...entry})=>({...entry,browsers:browsers.filter(browser=>rows[browser])}))};
   await write(join(root,'manifest.json'), manifest);
   for (const metric of metrics) {
     const indexed = cases.map(({rows})=>Object.fromEntries(Object.entries(rows).map(([browser,row])=>[browser,{
@@ -152,19 +157,21 @@ async function build(id, run, raw) {
         const summary = metricSummary(row.summaries[group],row.byGroup[group],metric);
         return summary ? [[group,summary]] : [];
       })),
-      control:raw ? metricSummary(row.control,row.controlPairs,metric) : undefined,
+      control:control ? metricSummary(row.control,row.controlPairs,metric) : undefined,
     }])));
-    await write(join(root,'metrics',metric+'.json'),{rows:indexed,noise:raw ? controlNoise(cases,metric,threshold) : undefined});
+    await write(join(root,'metrics',metric+'.json'),{rows:indexed,noise:control ? controlNoise(cases,metric,threshold) : undefined});
   }
   const evidence = cases.map(({rows})=>Object.fromEntries(Object.entries(rows).map(([browser,{pairs,controlPairs}])=>[browser,{pairs,controlPairs}])));
   for (let i=0; i<evidence.length; i+=samplesPerFile) {
     await write(join(root,'samples',Math.floor(i/samplesPerFile)+'.json'),evidence.slice(i,i+samplesPerFile));
   }
-  if (raw) {
-    await write(join(root,'report.json'),{...meta,results:cases.flatMap(({rows,url,target,hoverMs,interrupted})=>
+  if (control || replaceReport) {
+    const reportPath = control ? join(root,'report.json') : 'timing-report.json';
+    await write(reportPath,{...meta,screenThresholdMs:run.screenThresholdMs,results:cases.flatMap(({rows,url,target,hoverMs,interrupted})=>
       Object.entries(rows).map(([engine,{pairs,controlPairs}])=>({url,target,hoverMs,interrupted,engine,pairs,controlPairs}))) });
   }
   console.log(JSON.stringify({id,sites:new Set(cases.map(entry=>entry.site)).size,cases:cases.length,withheld,trials,incomplete}));
 }
 
-await Promise.all([build('linux-ci',screen,false),retest && build('mac-retest',retest,true)]);
+await Promise.all([build('linux-ci',screen,{raw:rawScreen,replaceReport:rawScreen}),
+  retest && build('mac-retest',retest,{raw:true,control:true})]);

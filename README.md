@@ -64,6 +64,8 @@ Response start, response end, FCP, LCP, DOMContentLoaded and load are measured r
 
 The Timings table groups the Mac retest and Linux CI screen by site, ordered by HTTP Archive popularity. Each browser row names its run. The Mac rows include the A/A control, with prefetch off in both arms. Faster-browser labels compare Chrome and Nightly measurements for a common destination within the Linux screen. The CSV includes each row's run and browser build. Run details link to each study's JSON.
 
+Dispatch **Full archive timing sweep** in GitHub Actions to refresh the Linux screen. The workflow runs two paired rounds at 100 ms hover across 48 Ubuntu shards, using a shared Nightly build and Chrome for Testing 158.0.8127.108. Measurements within each shard run serially in fresh browser contexts. The timing cohort is in `ARCHIVE_TIMING_CASES_1` through `ARCHIVE_TIMING_CASES_3`. The workflow verifies every shard and applies the publication policy before updating the dashboard.
+
 The view loads the selected metric and manifest for each run. Expanding a site fetches the corresponding sample batches. To rebuild the dashboard data from the full published Linux run and the local Mac study, load the publication category lists as for the crawl publisher, then run:
 
 ```sh

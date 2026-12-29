@@ -1,0 +1,192 @@
+name: Full archive timing sweep
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archive-timing-sweep
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      build: ${{ steps.nightly.outputs.build }}
+    steps:
+      - id: plan
+        run: node -p '"shards=" + JSON.stringify(Array.from({length:48}, (_, i) => i + 1))' >> "$GITHUB_OUTPUT"
+      - name: Download one Nightly build for every shard
+        id: nightly
+        run: |
+          curl -fsSL --retry 4 --retry-all-errors --max-time 180 \
+            'https://download.mozilla.org/?product=firefox-nightly-latest-ssl&os=linux64&lang=en-US' -o firefox.tar.xz
+          build=$(tar -xOf firefox.tar.xz firefox/application.ini | awk -F= '/^BuildID=/{print $2}')
+          [[ "$build" =~ ^[0-9]{14}$ ]]
+          printf 'build=%s\n' "$build" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timing-nightly
+          path: firefox.tar.xz
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+
+  timing:
+    name: Timing shard ${{ matrix.shard }}
+    needs: prepare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 210
+    strategy:
+      fail-fast: false
+      max-parallel: 48
+      matrix:
+        shard: ${{ fromJSON(needs.prepare.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: timing-nightly
+          path: .work/browsers
+      - name: Install both browser builds
+        run: |
+          curl -fsSL --retry 4 --retry-all-errors --max-time 180 \
+            'https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.108/linux64/chrome-linux64.zip' \
+            -o .work/browsers/chrome.zip
+          unzip -q .work/browsers/chrome.zip -d .work/browsers
+          tar -xJf .work/browsers/firefox.tar.xz -C .work/browsers
+          printf 'CHROME_BIN=%s\n' "$PWD/.work/browsers/chrome-linux64/chrome" >> "$GITHUB_ENV"
+          printf 'FIREFOX_BIN=%s\n' "$PWD/.work/browsers/firefox/firefox" >> "$GITHUB_ENV"
+          npm ci --prefix crawler
+      - name: Restore the screened timing cases
+        env:
+          ARCHIVE_TIMING_CASES_1: ${{ secrets.ARCHIVE_TIMING_CASES_1 }}
+          ARCHIVE_TIMING_CASES_2: ${{ secrets.ARCHIVE_TIMING_CASES_2 }}
+          ARCHIVE_TIMING_CASES_3: ${{ secrets.ARCHIVE_TIMING_CASES_3 }}
+        run: node crawler/archive-timing-artifacts.mjs cohort
+      - name: Measure prefetch on and off serially
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          umask 077
+          root=.work/archive-timing
+          args=(--screen --cases "$root/cases.json" --shard "$SHARD/48" --output "$root/run.json" --browser-batch 7)
+          if ! node crawler/measure.mjs "${args[@]}" > "$root/run.log" 2>&1; then
+            echo 'Restarting this shard from its timing checkpoints.'
+            if ! node crawler/measure.mjs "${args[@]}" --resume >> "$root/run.log" 2>&1; then
+              echo 'The timing shard failed after retry.'
+              exit 1
+            fi
+          fi
+          node -p 'JSON.stringify({timingCases:new Set(require("./.work/archive-timing/run.json").results.map(row=>row.caseIndex)).size})'
+      - name: Encrypt the raw timing results
+        env:
+          SHARD: ${{ matrix.shard }}
+          DAILY_CRAWL_ARTIFACT_KEY: ${{ secrets.DAILY_CRAWL_ARTIFACT_KEY }}
+        run: node crawler/archive-timing-artifacts.mjs seal .work/archive-timing/run.json ".work/archive-timing/$SHARD.bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timing-shard-${{ matrix.shard }}
+          path: .work/archive-timing/${{ matrix.shard }}.bin
+          if-no-files-found: error
+          include-hidden-files: true
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+
+  sanitize:
+    needs: [prepare,timing]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: timing-shard-*
+          path: .work/archive-timing/shards
+          merge-multiple: true
+      - run: npm ci --prefix crawler
+      - name: Check that all timing cases and builds match
+        env:
+          ARCHIVE_TIMING_CASES_1: ${{ secrets.ARCHIVE_TIMING_CASES_1 }}
+          ARCHIVE_TIMING_CASES_2: ${{ secrets.ARCHIVE_TIMING_CASES_2 }}
+          ARCHIVE_TIMING_CASES_3: ${{ secrets.ARCHIVE_TIMING_CASES_3 }}
+          DAILY_CRAWL_ARTIFACT_KEY: ${{ secrets.DAILY_CRAWL_ARTIFACT_KEY }}
+          NIGHTLY_BUILD: ${{ needs.prepare.outputs.build }}
+        run: |
+          if ! node crawler/archive-timing-artifacts.mjs merge > .work/archive-timing/merge.log 2>&1; then
+            echo 'The timing reports failed the full-cohort or browser-build validation.'
+            exit 1
+          fi
+          cat .work/archive-timing/merge.log
+      - name: Build the public timing report
+        run: |
+          mkdir -p .work/publication-categories
+          for category in nsfw gambling; do
+            curl -fsSL --retry 4 --retry-all-errors --max-time 90 \
+              "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/$category-onlydomains.txt" \
+              -o ".work/publication-categories/$category.txt"
+          done
+          curl -fsSL --retry 4 --retry-all-errors --max-time 90 \
+            'https://nsfw.oisd.nl/' -o .work/publication-categories/oisd-nsfw.txt
+          rm -r timings/linux-ci
+          node crawler/build-timing-view.mjs --ci-screen .work/archive-timing/run.json
+          tar -cf timing-public.tar timing-report.json timings/linux-ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-timing-report
+          path: timing-public.tar
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    needs: sanitize
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-timing-report
+          path: .work/timing-publication
+      - name: Publish the validated timing report to main
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3; do
+            git fetch --depth=1 origin main
+            git switch --detach FETCH_HEAD
+            rm -r timings/linux-ci
+            tar -xf .work/timing-publication/timing-public.tar
+            git add -A timing-report.json timings/linux-ci
+            if git diff --cached --quiet; then exit 0; fi
+            git diff --cached --check
+            git commit -m "Publish archive timing sweep $GITHUB_RUN_ID"
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1
+
+  deploy:
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

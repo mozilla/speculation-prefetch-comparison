@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {diagnosedFailure, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, reportScope, reuseDifference, reuseGap, singleBrowserReuseBySite, targetVerdict} from '../report-metrics.mjs';
+import {hostKey, siteKey, unmatchedReason, diagnosedFailure, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, reportScope, reuseDifference, reuseGap, singleBrowserReuseBySite, targetVerdict} from '../report-metrics.mjs';
 import {prefetchResponseScope} from './replay.mjs';
 import {compareTargets} from './run-comparison.mjs';
 import {hostnameFingerprint, publicationPolicy} from './publication-policy.mjs';
@@ -122,4 +122,14 @@ test('identify the other browser’s navigation result independently of prefetch
   assert.equal(otherNavigationOutcome({...row, firefox:{activation:{state:'unobserved'}}}, 'chrome'), 'unobserved');
   assert.equal(otherNavigationOutcome({...row, firefox:{activation:{state:'ordinary',url:url+'/different'}}}, 'chrome'), 'different-url');
   assert.equal(otherNavigationOutcome({...row, navigationDestinationsDiffer:true}, 'chrome'), 'different-url');
+});
+
+test('Inspect resolves www aliases and keeps missing sites distinct', () => {
+  assert.equal(hostKey('WWW.Ionos.DE'), siteKey('https://www.ionos.de/'));
+  assert.equal(hostKey('ionos.de'), siteKey('https://www.ionos.de/'));
+  assert.notEqual(hostKey('cloud.ionos.de'), hostKey('ionos.de'));
+  assert.match(unmatchedReason([]), /no public entry/);
+  const page = {coverage:'Matched link moved before click'};
+  assert.equal(unmatchedReason([page, page]), page.coverage);
+  assert.match(unmatchedReason([{}]), /No reason recorded/);
 });

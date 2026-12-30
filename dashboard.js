@@ -1,6 +1,6 @@
 import {networkView} from "./network-view.mjs";
 import {createTimingView} from './timing-view.mjs?v=combined-timings';
-import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, overviewFinding, rejectedRedirect, reportScope, reuseDifference, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=timing-intervals';
+import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, overviewFinding, rejectedRedirect, reportScope, reuseDifference, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=site-lookup';
 
 (async () => {
   const byId = id => document.getElementById(id);
@@ -517,13 +517,12 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   const defaultSite = firstGap ? siteKey(firstGap.site) : sites.keys().next().value;
   function siteFromUrl() {
     const key = new URL(location.href).searchParams.get('site');
-    return sites.has(key) ? key : defaultSite;
+    return key === null ? defaultSite : hostKey(key);
   }
   let inspectedSite = siteFromUrl();
 
   function renderPairs() {
-    const site = sites.get(inspectedSite);
-    if (!site) return;
+    const site = sites.get(inspectedSite) ?? {label:inspectedSite || 'Unknown site', pages:[], targets:[]};
     const scope = byId('pair-scope').value;
     const rows = site.targets.filter(target => !scope || reportScope(target) === scope)
       .sort((a, b) => verdicts[verdictOf(a)].order - verdicts[verdictOf(b)].order);
@@ -555,7 +554,8 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     byId('pair-targets').replaceChildren(...rows.map(target => targetComparison(target, site.pages.length > 1)));
     const empty = byId('pair-empty');
     empty.hidden = rows.length > 0;
-    empty.textContent = scope ? 'No reviewed targets in this origin scope.' : 'No matched target pairs for this site.';
+    empty.textContent = rows.length ? '' : site.targets.length ? 'No matched targets in this origin scope.'
+      : unmatchedReason(site.pages);
   }
 
   const evidenceSearch = new Map(targets.map(row => [row, JSON.stringify(row).toLowerCase()]));
@@ -631,10 +631,15 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     else if (hash === 'sites' || hash === 'comparison' || view !== 'inspect') window.scrollTo(0, 0);
   }
 
+  const missingSite = el('option', 'Site unavailable in this crawl');
+  missingSite.value = ':unavailable:';
+  missingSite.hidden = true;
+  byId('evidence-site').append(missingSite);
+
   function setInspection(key, scope = '') {
     inspectedSite = key;
     byId('pair-scope').value = scope;
-    byId('evidence-site').value = key;
+    byId('evidence-site').value = sites.has(key) ? key : missingSite.value;
     byId('scope').value = scope;
     byId('query').value = '';
     byId('outcome').value = '';
@@ -673,7 +678,7 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
   mobile.addEventListener('change', showView);
   addEventListener('popstate', () => {
     const key = siteFromUrl();
-    if (key !== inspectedSite) setInspection(key);
+    if (key !== inspectedSite || (new URL(location.href).searchParams.has('site') && byId('evidence-site').value !== key)) setInspection(key);
     showEvidenceFromUrl();
     showView();
   });
@@ -803,12 +808,12 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
     return measurement.activation?.state === 'used' ? 'Prefetch reused' : result + ', ' + navigationText(measurement).toLowerCase();
   }
 
-  function siteCells(rows) {
+  function siteCells({rows, pages}) {
     return [
       uniqueText(rows.map(row => siteResult(row, 'chrome'))),
       uniqueText(rows.map(row => siteResult(row, 'firefox'))),
       rows.length ? uniqueText(rows.map(displayVerdict)) : noTarget,
-      uniqueText(rows.map(rowCause)),
+      rows.length ? uniqueText(rows.map(rowCause)) : unmatchedReason(pages),
     ];
   }
 
@@ -833,7 +838,7 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
       .filter(site => !query || site.pages.some(page => page.url.toLowerCase().includes(query)))
       .map(site => ({...site, rows: site.targets.filter(row => !scope || reportScope(row) === scope)}))
       .filter(site => (!scope || site.rows.length) && matchesSiteResult(site.rows, result))
-      .map(site => ({...site, cells: siteCells(site.rows), verdict: leadingVerdict(site.rows, result)}))
+      .map(site => ({...site, cells: siteCells(site), verdict: leadingVerdict(site.rows, result)}))
       .sort((a, b) => (sort === 'verdict' ? (a.verdict?.order ?? 6) - (b.verdict?.order ?? 6) : 0) || a.key.localeCompare(b.key));
     const pairCount = visibleSites.reduce((count, site) => count + site.rows.length, 0);
     byId('site-rows').replaceChildren(...visibleSites.map(site => renderSiteRow(site, scope)));
@@ -897,7 +902,9 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
       : row => !outcome || verdictOf(row) === outcome;
     displayed = sorted.filter(row => (!entrySite || siteKey(row.site) === entrySite) &&
       (!scope || reportScope(row) === scope) && matchOutcome(row) && (!query || evidenceSearch.get(row).includes(query)));
-    byId('rows').replaceChildren(...(displayed.length ? displayed.map(evidenceRow) : [el('p', 'No matching targets.', 'empty')]));
+    const entry = sites.get(entrySite);
+    const emptyMessage = entrySite && !entry?.targets.length ? unmatchedReason(entry?.pages ?? []) : 'No matching targets.';
+    byId('rows').replaceChildren(...(displayed.length ? displayed.map(evidenceRow) : [el('p', emptyMessage, 'empty')]));
     const count = totals => totals.scope.filter(group => !scope || group.name === scope).reduce((sum, group) =>
       sum + (outcome === gapFilter ? group.gapPairs : outcome === inconclusiveReuse ? group.inconclusiveWithChromeReusePairs
         : outcome ? group.verdicts[outcome] ?? 0 : group.pairs), 0);

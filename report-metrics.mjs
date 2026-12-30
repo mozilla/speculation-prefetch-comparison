@@ -1,4 +1,15 @@
-export const siteKey = url => new URL(url).hostname.replace(/^www\./, '');
+export const hostKey = host => host.trim().toLowerCase().replace(/^www\./, '');
+export const siteKey = url => hostKey(new URL(url).hostname);
+
+export function unmatchedReason(pages) {
+  if (!pages.length) return 'This site has no public entry in this crawl.';
+  const reasons = pages.map(page => {
+    if (page.coverage === 'Triggered') return 'No public target available after activation';
+    if (page.coverage === 'Rules found') return 'Rules found, but no matching link was selected';
+    return page.coverage;
+  });
+  return [...new Set(reasons.filter(Boolean))].join(' · ') || 'No reason recorded';
+}
 
 export const scopeNames = ['Same origin', 'Same-site cross-origin', 'Cross-site'];
 

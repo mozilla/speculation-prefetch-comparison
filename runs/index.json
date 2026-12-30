@@ -1,6 +1,21 @@
 {
-  "latest": "2026-12-30-daily-52769808619",
+  "latest": "2026-12-30-daily-52816989230",
   "runs": [
+    {
+      "id": "2026-12-30-daily-52816989230",
+      "label": "2026-12-30 · Daily archive crawl",
+      "startedAt": "2026-12-30T18:50:48.589Z",
+      "firefox": "164.0a1",
+      "firefoxId": "20261230094627",
+      "chrome": "158.0.8127.108",
+      "methodology": "activation",
+      "source": "HTTP Archive desktop crawl 2026-11-01 · 4,033 screened sites",
+      "chromeUsedSites": 1359,
+      "firefoxUsedSites": 1276,
+      "gapSites": 51,
+      "reuseGapSites": 50,
+      "prefetchOnlyGapSites": 1
+    },
     {
       "id": "2026-12-30-daily-52769808619",
       "label": "2026-12-30 · Daily archive crawl",
@@ -31,8 +46,8 @@
       "reuseGapSites": 55,
       "prefetchOnlyGapSites": 1,
       "comparison": {
-        "pairs": 939,
-        "earlierGaps": 34,
+        "pairs": 927,
+        "earlierGaps": 33,
         "latestGaps": 30
       }
     },
@@ -51,9 +66,9 @@
       "reuseGapSites": 46,
       "prefetchOnlyGapSites": 3,
       "comparison": {
-        "pairs": 861,
-        "earlierGaps": 27,
-        "latestGaps": 24
+        "pairs": 834,
+        "earlierGaps": 24,
+        "latestGaps": 22
       }
     },
     {
@@ -71,7 +86,7 @@
       "reuseGapSites": 42,
       "prefetchOnlyGapSites": 2,
       "comparison": {
-        "pairs": 805,
+        "pairs": 803,
         "earlierGaps": 21,
         "latestGaps": 21
       }
@@ -91,9 +106,9 @@
       "reuseGapSites": 48,
       "prefetchOnlyGapSites": 1,
       "comparison": {
-        "pairs": 805,
-        "earlierGaps": 22,
-        "latestGaps": 23
+        "pairs": 797,
+        "earlierGaps": 24,
+        "latestGaps": 24
       }
     },
     {
@@ -111,9 +126,9 @@
       "reuseGapSites": 49,
       "prefetchOnlyGapSites": 0,
       "comparison": {
-        "pairs": 742,
-        "earlierGaps": 24,
-        "latestGaps": 23
+        "pairs": 743,
+        "earlierGaps": 29,
+        "latestGaps": 29
       }
     },
     {
@@ -131,9 +146,9 @@
       "reuseGapSites": 52,
       "prefetchOnlyGapSites": 0,
       "comparison": {
-        "pairs": 731,
-        "earlierGaps": 23,
-        "latestGaps": 23
+        "pairs": 723,
+        "earlierGaps": 25,
+        "latestGaps": 25
       }
     },
     {
@@ -151,7 +166,7 @@
       "reuseGapSites": 50,
       "prefetchOnlyGapSites": 1,
       "comparison": {
-        "pairs": 707,
+        "pairs": 690,
         "earlierGaps": 23,
         "latestGaps": 21
       }
@@ -171,9 +186,9 @@
       "reuseGapSites": 55,
       "prefetchOnlyGapSites": 1,
       "comparison": {
-        "pairs": 692,
-        "earlierGaps": 24,
-        "latestGaps": 21
+        "pairs": 691,
+        "earlierGaps": 22,
+        "latestGaps": 20
       }
     },
     {
@@ -191,9 +206,9 @@
       "reuseGapSites": 45,
       "prefetchOnlyGapSites": 1,
       "comparison": {
-        "pairs": 705,
-        "earlierGaps": 22,
-        "latestGaps": 24
+        "pairs": 700,
+        "earlierGaps": 21,
+        "latestGaps": 23
       }
     },
     {
@@ -211,7 +226,7 @@
       "reuseGapSites": 45,
       "prefetchOnlyGapSites": 1,
       "comparison": {
-        "pairs": 677,
+        "pairs": 670,
         "earlierGaps": 18,
         "latestGaps": 19
       }
@@ -231,9 +246,9 @@
       "reuseGapSites": 48,
       "prefetchOnlyGapSites": 3,
       "comparison": {
-        "pairs": 671,
-        "earlierGaps": 21,
-        "latestGaps": 20
+        "pairs": 677,
+        "earlierGaps": 23,
+        "latestGaps": 22
       }
     },
     {
@@ -252,8 +267,8 @@
       "prefetchOnlyGapSites": 3,
       "comparison": {
         "pairs": 659,
-        "earlierGaps": 21,
-        "latestGaps": 22
+        "earlierGaps": 19,
+        "latestGaps": 18
       }
     },
     {
@@ -271,8 +286,8 @@
       "reuseGapSites": 21,
       "prefetchOnlyGapSites": 1,
       "comparison": {
-        "pairs": 374,
-        "earlierGaps": 10,
+        "pairs": 380,
+        "earlierGaps": 11,
         "latestGaps": 11
       }
     },
@@ -293,7 +308,7 @@
       "comparison": {
         "pairs": 590,
         "earlierGaps": 17,
-        "latestGaps": 13
+        "latestGaps": 15
       }
     },
     {

@@ -1,3 +1,4 @@
+import {publicNetwork} from './network.mjs';
 import {readFile} from 'node:fs/promises';
 import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, reuseGap, reportScope, reuseDifference, scopeNames, singleBrowserReuseBySite, siteKey, targetVerdict} from '../report-metrics.mjs';
 
@@ -89,7 +90,11 @@ export async function buildPublicReport(report) {
     [row.chrome?.url, row.firefox?.url].every(url => !url || publicUrl(url)));
   const entryUrls = new Set(publicPages.map(row => publicUrl(row.url)));
   const publicTargets = targets.filter(row => entryUrls.has(publicUrl(row.site)) && publicUrl(row.url));
-  return redact({
+  const traces = publicTargets.map(({network})=>network && ({
+    chrome:publicNetwork(network.chrome,policy),
+    firefox:publicNetwork(network.firefox,policy),
+  }));
+  const published = redact({
     meta: {
       ...meta,
       aggregate: aggregate({meta, sitePages, targets}),
@@ -100,7 +105,9 @@ export async function buildPublicReport(report) {
     },
     trackedSites: config.trackedSites,
     sitePages: publicPages,
-    targets: publicTargets,
+    targets: publicTargets.map(({network,...rest})=>rest),
     inventory: inventory.filter(row => entryUrls.has(publicUrl(row.url))),
   }, policy);
+  published.targets.forEach((row,i)=>{ if (traces[i]) row.network=traces[i]; });
+  return published;
 }

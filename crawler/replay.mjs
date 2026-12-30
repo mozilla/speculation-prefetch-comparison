@@ -1,3 +1,4 @@
+import {captureNetwork} from './network.mjs';
 import {getDomain} from 'tldts';
 import {tab, wait} from './browsers.mjs';
 
@@ -377,6 +378,7 @@ export async function replay(entry, browsers, dwellMs, raw) {
     const beforeRelease=await Promise.all(pages.map(async page=>{
       try {return JSON.parse(await page.evaluate(navigationTiming));} catch {return null;}
     }));
+    const release = Date.now();
     await Promise.all(pages.map((page,i)=>page.input('up',points[i].x,points[i].y)));
     const destinations = new Set([target.url, target.chrome.responseUrl, target.firefox.responseUrl]);
     [target.chrome.activation,target.firefox.activation]=await Promise.all(
@@ -415,6 +417,13 @@ export async function replay(entry, browsers, dwellMs, raw) {
       :target.activationVerdict==='Firefox navigation reuse gap' && reasons.events.some(e=>e.event==='Record or request limit')?'Gecko prefetch limit'
       :target.activationVerdict==='Firefox navigation reuse gap' && target.firefox.outcome==='none'?'Firefox request unobserved'
       :target.activationVerdict==='Firefox navigation reuse gap'?'Firefox reuse unobserved':undefined;
+    if (pages.some((_,i)=>[target.chrome,target.firefox][i].activation.state==='used')) {
+      await wait(Math.max(0,release+1500-Date.now()));
+    }
+    target.network = {
+      chrome:captureNetwork(chrome.events,'chrome',release,undefined,target.url),
+      firefox:captureNetwork(firefox.events,'firefox',release,firefox.context,target.url),
+    };
     record.targets.push(target);
     return record;
   } finally {

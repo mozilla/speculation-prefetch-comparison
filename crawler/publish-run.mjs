@@ -1,3 +1,4 @@
+import {gzipSync} from 'node:zlib';
 import {readFile, writeFile, mkdir, readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {isIP} from 'node:net';
@@ -32,7 +33,7 @@ const browserTarget=({outcome,detail,http,responseUrl,terminal,timeline,activati
 });
 const pages=run.sites.filter(site=>publicUrl(site.url));
 const targets=pages.flatMap(site=>site.targets.filter(t=>publicUrl(t.url)).map(t=>({
-  site:publicUrl(site.url),url:publicUrl(t.url),chromePage:publicUrl(site.chrome?.url),firefoxPage:publicUrl(site.firefox?.url),
+  network:t.network,site:publicUrl(site.url),url:publicUrl(t.url),chromePage:publicUrl(site.chrome?.url),firefoxPage:publicUrl(site.firefox?.url),
   scope:t.scope,sources:t.sources,actions:t.actions,matchingRule:t.matchingRule,verdict:t.verdict,
   activationVerdict:t.activationVerdict,
   navigationDestinationsDiffer:t.chrome.activation?.url && t.firefox.activation?.url
@@ -80,4 +81,17 @@ const report={
   inventory,sitePages,targets,
 };
 await mkdir(join('runs',id),{recursive:true});
-await writeFile(join('runs',id,'report.json'),JSON.stringify(await buildPublicReport(report))+'\n');
+const published = await buildPublicReport(report);
+const batchSize = 32;
+for (let i=0; i<published.targets.length; i+=batchSize) {
+  const batch = published.targets.slice(i,i+batchSize);
+  if (!batch.some(t=>t.network)) continue;
+  const file = 'network-'+i+'.bin';
+  const traces = batch.map((target,index)=>{
+    const trace = target.network;
+    if (trace) target.network = {file,index};
+    return trace;
+  });
+  await writeFile(join('runs',id,file),gzipSync(JSON.stringify(traces)));
+}
+await writeFile(join('runs',id,'report.json'),JSON.stringify(published)+'\n');

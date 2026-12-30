@@ -139,7 +139,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: public-crawl-report
-          path: runs/${{ needs.prepare.outputs.run_id }}/report.json
+          path: |
+            runs/${{ needs.prepare.outputs.run_id }}/report.json
+            runs/${{ needs.prepare.outputs.run_id }}/network-*.bin
           if-no-files-found: error
           retention-days: 7
           overwrite: true
@@ -171,8 +173,9 @@ jobs:
             git switch --detach FETCH_HEAD
             mkdir -p "runs/$RUN_ID"
             cp .work/daily-crawl/public/report.json "runs/$RUN_ID/report.json"
+            cp .work/daily-crawl/public/network-*.bin "runs/$RUN_ID/"
             node crawler/index-runs.mjs "$RUN_ID"
-            git add "runs/$RUN_ID/report.json" runs/index.json index.html
+            git add "runs/$RUN_ID/report.json" "runs/$RUN_ID"/network-*.bin runs/index.json index.html
             if git diff --cached --quiet; then
               exit 0
             fi

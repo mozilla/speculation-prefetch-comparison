@@ -1,3 +1,4 @@
+import {networkView} from "./network-view.mjs";
 import {createTimingView} from './timing-view.mjs?v=combined-timings';
 import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, overviewFinding, rejectedRedirect, reportScope, reuseDifference, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=timing-intervals';
 
@@ -504,7 +505,7 @@ import {diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChrom
       }
       columns.append(cell);
     }
-    item.append(heading, columns);
+    item.append(heading, columns, networkView(selected.id,target.network));
     return item;
   }
 

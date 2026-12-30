@@ -2,6 +2,12 @@
 
 The [dashboard](https://mozilla.github.io/speculation-prefetch-comparison/) compares Chrome and Firefox Nightly on live pages. Select a crawl run and a site to see matching targets side by side, including network outcomes and whether the subsequent navigation reported using a speculation-rules prefetch.
 
+## Inspect network requests
+
+In **Inspect**, open **Network requests** underneath a target. The two tables share a filter and a waterfall scale. Zero is when the driver issued pointer release, so it includes automation latency. Use Timings for click metrics. The trace includes prefetches before release and observed tab traffic after release, which can include background activity. Firefox reports the selected browsing context and Chrome reports the attached target. Subframes and worker coverage can differ. Cache and byte counts are protocol observations and may differ between engines.
+
+The crawl waits until at least 1.5 seconds after release on early reuse, without changing the reuse decision. Open requests have no recorded terminal event. Each browser keeps up to 200 requests. Omitted counts include truncation and publication exclusions. The publisher filters hosts, limits file labels to static asset names and excludes query strings, request headers, cookies and bodies. Keep the gzip-compressed `network-*.bin` batches next to their run's report. The dashboard fetches a batch only when expanded. Older runs and separate timing trials have no network traces.
+
 ## Run the crawler
 
 Use Node.js 22 or later, Chrome with DevTools Protocol, and Firefox Nightly with WebDriver BiDi. Use versioned browser installations for repeated measurements. Set `CHROME_BIN` and `FIREFOX_BIN` to override the macOS defaults. The browser processes use temporary profiles. The runner reads build identifiers, effective prefetch preferences, and their default values through Firefox's local browser automation connection. It sets no prefetch preferences.

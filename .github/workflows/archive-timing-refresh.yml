@@ -172,7 +172,10 @@ jobs:
           for category in nsfw gambling; do
             curl -fsSL --retry 4 --retry-all-errors --max-time 90 \
               "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/$category-onlydomains.txt" \
-              -o ".work/publication-categories/$category.txt"
+              -o ".work/publication-categories/$category.txt" ||
+              curl -fsSL --retry 4 --retry-all-errors --max-time 90 \
+                "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/$category-onlydomains.txt" \
+                -o ".work/publication-categories/$category.txt"
           done
           curl -fsSL --retry 4 --retry-all-errors --max-time 90 \
             'https://nsfw.oisd.nl/' -o .work/publication-categories/oisd-nsfw.txt

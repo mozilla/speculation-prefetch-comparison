@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=short-history">
-  <script type="module" src="dashboard.js?v=short-history"></script>
+  <link rel="stylesheet" href="styles.css?v=info-bubbles">
+  <script type="module" src="dashboard.js?v=info-bubbles"></script>
 </head>
 <body>
   <header class="topbar">
@@ -151,10 +151,9 @@
           <section class="scope-card" id="prerender-detail" hidden></section>
           <div class="comparison-card">
             <div class="section-heading comparison-heading">
-              <div class="inline-title">
+              <div>
                 <h2 id="side-by-side-title">Browser comparison</h2>
-                <button class="info-button" type="button" popovertarget="comparison-info" aria-label="How to read browser comparison">i</button>
-                <div id="comparison-info" class="info-popover" popover>
+                <div id="comparison-info">
                   <p><strong>Completed</strong> counts Chrome Ready or a completed Firefox response. <strong>Failed</strong> counts a recorded prefetch failure or a diagnosed redirect rejection. <strong>Reused</strong> counts navigations reporting <code>navigational-prefetch</code> after load. The denominator is the selected site's matched targets in this scope.</p>
                 </div>
               </div>
@@ -203,7 +202,7 @@
               <div id="timing-summary"></div>
               <div class="timing-support">
                 <details class="inventory timing-run-detail">
-                  <summary>Run details and measurement method</summary>
+                  <summary>Run details</summary>
                   <div id="timing-metadata"></div>
                   <p id="timing-method">Each pair replays the same link in fresh browser contexts with alternating arm order. One warm-up pair is discarded. Paired Δ is the median of each on − off difference. A/A compares two runs with prefetch off. Confidence intervals require six usable pairs. Missed deadlines and mixed destinations are inconclusive. Faster-browser labels compare prefetch-on medians for the same destination within the Linux CI screen.</p>
                 </details>
@@ -245,7 +244,7 @@
           <div class="section-heading">
             <div>
               <h2 id="comparison-title">Site-by-site comparison</h2>
-              <p>Public evidence for vetted investigation sites. Select a site to inspect its target pairs.</p>
+              <p id="sites-note">Public evidence for vetted investigation sites. Select a site to inspect its target pairs.</p>
             </div>
             <button id="export-sites" type="button">Download site CSV</button>
           </div>
@@ -306,17 +305,17 @@
             </div>
           </div>
           <div id="scopes" class="scope-grid"></div>
-          <details class="inventory verdict-legend">
-            <summary>Verdict definitions</summary>
+          <div class="verdict-legend">
+            <h3 id="legend-title">Verdict definitions</h3>
             <dl id="verdict-legend"></dl>
-          </details>
+          </div>
         </section>
 
         <section class="section" data-view="coverage" aria-labelledby="seeds-title">
           <div class="section-heading">
             <div>
               <h2 id="seeds-title">Tracked sites</h2>
-              <p>Reported candidates and investigation leads in the selected run.</p>
+              <p id="seeds-note">Reported candidates and investigation leads in the selected run.</p>
             </div>
           </div>
           <div id="seeds" class="seeds"></div>
@@ -326,7 +325,7 @@
           <div class="section-heading">
             <div>
               <h2 id="evidence-title">Target evidence</h2>
-              <p>Request, navigation and Gecko observations.</p>
+              <p id="evidence-note">Request, navigation and Gecko observations.</p>
             </div>
             <button id="export" type="button">Export CSV</button>
           </div>

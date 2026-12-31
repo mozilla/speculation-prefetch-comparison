@@ -68,7 +68,7 @@ function requestPanel(name, data, range) {
   }};
 }
 
-export function networkView(id, ref) {
+export function networkView(id, ref, infoBubble) {
   if (!ref) return node('p','Network requests were not recorded for this navigation.','muted net-note');
   const box = node('details',null,'net');
   const summary = node('summary','Network requests');
@@ -103,7 +103,8 @@ export function networkView(id, ref) {
       const render = ()=>panels.forEach(p=>p.render(search.value.trim().toLowerCase(),mode.value));
       search.oninput = mode.onchange = render;
       render();
-      content.replaceChildren(controls,node('p','The line marks pointer release (0 ms). Earlier prefetches start below zero. Tab traffic may include background requests. Open means no end was observed. Each browser keeps up to 200 requests, with sensitive details and excluded hosts omitted.','muted'),grid);
+      controls.append(infoBubble('network requests',node('p','The line marks pointer release (0 ms). Earlier prefetches start below zero. Tab traffic may include background requests. Open means no end was observed. Each browser keeps up to 200 requests, with sensitive details and excluded hosts omitted.')));
+      content.replaceChildren(controls,grid);
     } catch {
       loaded = false;
       content.textContent = 'Could not load requests. Close and reopen to retry.';

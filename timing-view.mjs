@@ -18,7 +18,7 @@ const resultChoices = [['','All results'],['change','Slower or faster'],
   ...Object.entries(timingOutcomes).map(([key,outcome])=>[key,outcome.label])];
 const selected = (value, options, fallback) => options.includes(value) ? value : fallback;
 
-export function createTimingView({el, number, quantity, readJson, urlLink, downloadCsv}) {
+export function createTimingView({el, explain, number, quantity, readJson, urlLink, downloadCsv}) {
   const byId = id => document.getElementById('timing-' + id);
   const status = byId('status');
   const results = byId('results');
@@ -256,8 +256,9 @@ export function createTimingView({el, number, quantity, readJson, urlLink, downl
     const section = el('section',null,'timing-study-detail');
     const link = el('a',label+' JSON');
     link.href = download;
-    section.append(el('h3',label+' · '+manifest.environment),dl,link);
-    if (manifest.control) section.append(el('p','Slower and Faster require an effect larger than '+number(manifest.threshold)
+    const title = el('h3',label+' · '+manifest.environment);
+    section.append(title,dl,link);
+    if (manifest.control) explain(title,el('p','Slower and Faster require an effect larger than '+number(manifest.threshold)
       +' ms and a sign-test 95% interval entirely on the corresponding side of zero.'));
     return section;
   }

@@ -1,5 +1,5 @@
-import {networkView} from "./network-view.mjs";
-import {createTimingView} from './timing-view.mjs?v=combined-timings';
+import {networkView} from "./network-view.mjs?v=info-bubbles";
+import {createTimingView} from './timing-view.mjs?v=info-bubbles';
 import {prerenderGroup, hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, overviewFinding, rejectedRedirect, reportScope, reuseDifference, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=rule-groups';
 
 (async () => {
@@ -44,8 +44,62 @@ import {prerenderGroup, hostKey, unmatchedReason, diagnosedFailure, diagnosedPre
     if (className) node.className = className;
     return node;
   };
+  function infoBubble(label, ...notes) {
+    const button = el('button', 'i', 'info-button');
+    button.type = 'button';
+    button.setAttribute('aria-label', 'About ' + label);
+    const bubble = el('div', null, 'info-popover');
+    bubble.popover = 'auto';
+    bubble.append(...notes);
+    button.popoverTargetElement = bubble;
+    function position() {
+      const rect = button.getBoundingClientRect();
+      const width = document.documentElement.clientWidth;
+      const height = document.documentElement.clientHeight;
+      const left = rect.left + rect.width / 2 - bubble.offsetWidth / 2;
+      const below = rect.bottom + 7;
+      const top = below + bubble.offsetHeight <= height - 10 ? below : rect.top - bubble.offsetHeight - 7;
+      bubble.style.left = Math.max(10, Math.min(left, width - bubble.offsetWidth - 10)) + 'px';
+      bubble.style.top = Math.max(10, Math.min(top, height - bubble.offsetHeight - 10)) + 'px';
+    }
+    bubble.addEventListener('beforetoggle', event => {
+      if (event.newState === 'open') {
+        requestAnimationFrame(position);
+        window.addEventListener('resize', position);
+        window.addEventListener('scroll', position, true);
+      } else {
+        window.removeEventListener('resize', position);
+        window.removeEventListener('scroll', position, true);
+      }
+    });
+    const wrapper = el('div', null, 'info-control');
+    wrapper.append(button, bubble);
+    return wrapper;
+  }
+
+  function explain(title, ...notes) {
+    const line = el('div', null, 'inline-title');
+    title.replaceWith(line);
+    line.append(title, infoBubble(title.textContent, ...notes));
+  }
+
   const {meta, inventory, sitePages, targets} = report;
   const activation = meta.methodology === 'activation';
+  explain(byId('timings-title'), byId('timing-method'));
+  for (const section of document.querySelectorAll('.method-grid > div')) {
+    const notes = section.querySelectorAll(':scope > p:not(#control)');
+    if (notes.length) explain(section.querySelector('h3'), ...notes);
+  }
+  explain(byId('coverage-title'), byId('coverage-note'));
+  explain(byId('causes-title'), byId('cause-note'));
+  explain(byId('history-title'), byId('history-note'));
+  explain(byId('scopes-title'), byId('scope-note'));
+  explain(byId('legend-title'), byId('verdict-legend'));
+  explain(byId('seeds-title'), byId('seeds-note'));
+  explain(byId('comparison-title'), byId('sites-note'), byId('comparison-note'));
+  explain(byId('evidence-title'), byId('evidence-note'));
+  explain(byId('side-by-side-title'), byId('comparison-info'));
+  if (activation) explain(byId('differences-title'), byId('differences-method'));
   const gapLabel = activation ? reuseGap : 'Firefox response failed';
   const {aggregate, publicAggregate, funnel} = meta;
   byId('navigation-method').textContent = meta.timing === 'reuse-before-load'
@@ -205,6 +259,7 @@ import {prerenderGroup, hostKey, unmatchedReason, diagnosedFailure, diagnosedPre
   const ruleGroups = {only:'Prerender only', both:'Prefetch + prerender'};
   const prerender = aggregate.prerender;
   if (prerender) {
+    explain(byId('prerender-title'), byId('prerender-note'), byId('rule-note'));
     for (const id of ['prerender-stages','prerender-groups','rule-filter','prerender-filter','prerender-column','rule-column']) byId(id).hidden = false;
     byId('prerender-note').textContent = 'Distinct sites across the full crawl. Chrome reads declarations on the entry page. A separate replay checks for a running prerender and clicks at most one eligible link. Activation requires a matching destination with a positive activationStart.' +
       (meta.prerenderAdditions ? ' Includes '+number(meta.prerenderAdditions)+' additional archive entries.' : '');
@@ -274,7 +329,9 @@ import {prerenderGroup, hostKey, unmatchedReason, diagnosedFailure, diagnosedPre
     panel.hidden=!prerender || !pages.length;
     if (panel.hidden) return;
     const group = ruleGroups[prerenderGroup(pages)];
-    panel.replaceChildren(el('h2',group ? 'Chrome prerender · '+group : 'Chrome prerender'),el('p','Separate Chrome replay. Network requests below belong to the prefetch comparison.','muted'));
+    const title = el('h2',group ? 'Chrome prerender · '+group : 'Chrome prerender');
+    panel.replaceChildren(title);
+    explain(title, el('p','Separate Chrome replay. Network requests below belong to the prefetch comparison.'));
     for (const page of pages) {
       const p=page.prerender;
       const line=el('p');
@@ -627,7 +684,7 @@ import {prerenderGroup, hostKey, unmatchedReason, diagnosedFailure, diagnosedPre
       }
       columns.append(cell);
     }
-    item.append(heading, columns, networkView(selected.id,target.network));
+    item.append(heading, columns, networkView(selected.id,target.network,infoBubble));
     return item;
   }
 
@@ -733,6 +790,7 @@ import {prerenderGroup, hostKey, unmatchedReason, diagnosedFailure, diagnosedPre
 
   const mobile = matchMedia('(max-width: 760px)');
   function showView() {
+    document.querySelector('.info-popover:popover-open')?.hidePopover();
     const hash = location.hash.slice(1);
     const siteRequested = new URL(location.href).searchParams.has('site');
     const view = {coverage:'coverage', differences:'differences', timings:'timings', 'site-overview':'sites', method:'method'}[hash] ??
@@ -919,7 +977,7 @@ import {prerenderGroup, hostKey, unmatchedReason, diagnosedFailure, diagnosedPre
     }
   }
 
-  const showTimingReport = createTimingView({el, number, quantity, readJson, urlLink, downloadCsv});
+  const showTimingReport = createTimingView({el, explain, number, quantity, readJson, urlLink, downloadCsv});
 
   function uniqueText(values) {
     return [...new Set(values.filter(Boolean))].join(' · ') || '—';

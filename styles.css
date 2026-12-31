@@ -60,17 +60,8 @@ code { color: var(--text); overflow-wrap: anywhere; }
   background: light-dark(#f9f9fbe8, #151517ec);
   backdrop-filter: blur(16px) saturate(140%);
 }
-.brand { display: inline-flex; align-items: center; justify-self: start; gap: .55rem; color: var(--text); text-decoration: none; font-weight: 650; white-space: nowrap; }
-.brand-mark {
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
-  border: 1px solid color-mix(in srgb, var(--chrome) 25%, var(--line));
-  border-radius: 6px;
-  background:
-    linear-gradient(var(--chrome), var(--chrome)) 32% 50% / 2px 48% no-repeat,
-    linear-gradient(var(--firefox), var(--firefox)) 66% 50% / 2px 48% no-repeat,
-    var(--selected);
-}
+.brand { justify-self: start; color: var(--text); text-decoration: none; font-weight: 650; line-height: 1.25; }
+.brand span { white-space: nowrap; }
 .view-nav {
   position: relative;
   isolation: isolate;
@@ -521,11 +512,9 @@ button.timing-toggle:not(:disabled):hover { box-shadow: none; }
 @media (max-width: 760px) {
   .view-nav a { padding-inline: .15rem; }
   .topbar { padding: .4rem .65rem; }
-  .brand { min-inline-size: 0; font-size: .77rem; gap: .35rem; }
-  .brand-mark { flex: none; }
-  .brand-title { overflow: hidden; text-overflow: ellipsis; }
+  .brand { font-size: .77rem; }
   .run-controls { gap: .25rem; }
-  #run-picker { max-inline-size: min(15.75rem, 42vi); text-overflow: ellipsis; }
+  #run-picker { max-inline-size: min(15.75rem, 42vi, 100vi - 13.75rem); text-overflow: ellipsis; }
   .workspace { width: calc(100% - 1.25rem); grid-template-columns: minmax(0, 1fr); margin-block-start: .6rem; }
   .site-list { display: none; position: static; max-block-size: none; }
   .browse-on-mobile .site-list { display: flex; }
@@ -567,7 +556,6 @@ button.timing-toggle:not(:disabled):hover { box-shadow: none; }
   .view-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-radius: 1rem; }
 }
 @media (max-width: 370px) {
-  .brand-mark { display: none; }
   .metrics, .coverage-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {

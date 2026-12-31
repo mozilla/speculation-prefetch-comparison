@@ -92,3 +92,8 @@ export function overviewFinding({methodology, chromeUsedSites, firefoxUsedSites,
       + '. The crawl found Firefox gaps at ' + siteCount(gapSites) + '.'
     : 'This pre-click baseline recorded Firefox response failures at ' + siteCount(gapSites) + ' with a Chrome-ready target.';
 }
+
+export function prerenderGroup(pages) {
+  if (!pages.some(page => page.prerender?.declared)) return '';
+  return pages.some(page => page.sources?.length) ? 'both' : 'only';
+}

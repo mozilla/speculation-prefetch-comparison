@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {hostKey, siteKey, unmatchedReason, diagnosedFailure, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, reportScope, reuseDifference, reuseGap, singleBrowserReuseBySite, targetVerdict} from '../report-metrics.mjs';
+import {prerenderGroup, hostKey, siteKey, unmatchedReason, diagnosedFailure, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, reportScope, reuseDifference, reuseGap, singleBrowserReuseBySite, targetVerdict} from '../report-metrics.mjs';
 import {prefetchResponseScope} from './replay.mjs';
 import {compareTargets} from './run-comparison.mjs';
 import {hostnameFingerprint, publicationPolicy} from './publication-policy.mjs';
@@ -132,4 +132,13 @@ test('Inspect resolves www aliases and keeps missing sites distinct', () => {
   const page = {coverage:'Matched link moved before click'};
   assert.equal(unmatchedReason([page, page]), page.coverage);
   assert.match(unmatchedReason([{}]), /No reason recorded/);
+});
+
+test('classify prerender by explicit prefetch declarations across the same site', () => {
+  const declared = {prerender:{declared:1,started:true},sources:[]};
+  const prefetch = {sources:['HTTP header']};
+  assert.equal(prerenderGroup([prefetch]), '');
+  assert.equal(prerenderGroup([declared]), 'only');
+  assert.equal(prerenderGroup([declared,prefetch]), 'both');
+  assert.equal(prerenderGroup([{...declared,sources:['Inline']}]), 'both');
 });

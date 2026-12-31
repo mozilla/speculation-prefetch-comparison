@@ -1,6 +1,6 @@
 import {networkView} from "./network-view.mjs";
 import {createTimingView} from './timing-view.mjs?v=combined-timings';
-import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, overviewFinding, rejectedRedirect, reportScope, reuseDifference, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=site-lookup';
+import {prerenderGroup, hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGap, isInconclusiveWithChromeReuse, otherNavigationOutcome, overviewFinding, rejectedRedirect, reportScope, reuseDifference, reuseGap, siteKey, targetVerdict} from './report-metrics.mjs?v=rule-groups';
 
 (async () => {
   const byId = id => document.getElementById(id);
@@ -202,23 +202,64 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
     ['Chrome reuse', funnel?.chromeUsed, 'chrome-metric'], ['Firefox reuse', funnel?.firefoxUsed, 'firefox-metric'],
   ]);
   const stages = {declared:'Rules declared',started:'Started',activated:'Activated'};
+  const ruleGroups = {only:'Prerender only', both:'Prefetch + prerender'};
   const prerender = aggregate.prerender;
   if (prerender) {
-    for (const id of ['prerender-stages','prerender-links','prerender-filter','prerender-column']) byId(id).hidden = false;
+    for (const id of ['prerender-stages','prerender-groups','rule-filter','prerender-filter','prerender-column','rule-column']) byId(id).hidden = false;
     byId('prerender-note').textContent = 'Distinct sites across the full crawl. Chrome reads declarations on the entry page. A separate replay checks for a running prerender and clicks at most one eligible link. Activation requires a matching destination with a positive activationStart.' +
       (meta.prerenderAdditions ? ' Includes '+number(meta.prerenderAdditions)+' additional archive entries.' : '');
     addMetrics('prerender-stages', [['Sites checked',prerender.checked],
       ...Object.entries(stages).map(([key,label])=>[label,prerender[key],'chrome-metric'])]);
-    for (const [key,label] of Object.entries(stages)) {
-      const link=el('a',label+' · '+number(publicAggregate.prerender[key])+' public','subtle-link');
-      link.href='#site-overview';
-      link.addEventListener('click',()=>{
-        byId('comparison-filters').reset();
-        byId('prerender-stage').value=key;
-        renderSites();
-      });
-      byId('prerender-links').append(link);
+    for (const [key,label] of Object.entries(ruleGroups)) byId('rule-group').append(outcomeOption(key,label));
+  }
+
+  function renderRuleGroups() {
+    const declared = [...sites.values()].filter(site => site.group);
+    byId('rule-note').textContent = number(declared.length) + ' of ' + quantity(prerender.declared, 'declaring site')
+      + ' have public evidence. Prerender only means no explicit prefetch rule was observed on that site. Select a count to see the sites.';
+    for (const [group,label] of [...Object.entries(ruleGroups), ['', 'All public sites']]) {
+      const members = group ? declared.filter(site => site.group === group) : declared;
+      const row = el('tr');
+      const name = el('th', label);
+      name.scope = 'row';
+      row.append(name);
+      for (const [stage,stageLabel] of Object.entries(stages)) {
+        const count = members.filter(site => site.pages.some(page => page.prerender?.[stage])).length;
+        const cell = el('td');
+        if (count) {
+          const link = el('a', number(count));
+          const url = new URL(location.href);
+          url.searchParams.set('run', selected.id);
+          url.searchParams.delete('site');
+          url.searchParams.delete('outcome');
+          url.searchParams.set('stage', stage);
+          if (group) url.searchParams.set('rules', group);
+          else url.searchParams.delete('rules');
+          url.hash = 'site-overview';
+          link.href = url;
+          link.setAttribute('aria-label', label+' · '+stageLabel+' · '+quantity(count,'site'));
+          link.addEventListener('click', event => {
+            if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+            event.preventDefault();
+            history.pushState(null, '', url);
+            applyRuleFilters();
+            showView();
+          });
+          cell.append(link);
+        } else cell.textContent = '0';
+        row.append(cell);
+      }
+      byId('rule-rows').append(row);
     }
+  }
+
+  function applyRuleFilters() {
+    const query = new URL(location.href).searchParams;
+    if (!prerender || location.hash !== '#site-overview' || !Object.hasOwn(stages,query.get('stage'))) return;
+    byId('comparison-filters').reset();
+    byId('prerender-stage').value = query.get('stage');
+    if (Object.hasOwn(ruleGroups,query.get('rules'))) byId('rule-group').value = query.get('rules');
+    renderSites();
   }
 
   function prerenderLabel(pages) {
@@ -232,7 +273,8 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
     const panel=byId('prerender-detail');
     panel.hidden=!prerender || !pages.length;
     if (panel.hidden) return;
-    panel.replaceChildren(el('h2','Chrome prerender'),el('p','Separate Chrome replay. Network requests below belong to the prefetch comparison.','muted'));
+    const group = ruleGroups[prerenderGroup(pages)];
+    panel.replaceChildren(el('h2',group ? 'Chrome prerender · '+group : 'Chrome prerender'),el('p','Separate Chrome replay. Network requests below belong to the prefetch comparison.','muted'));
     for (const page of pages) {
       const p=page.prerender;
       const line=el('p');
@@ -468,6 +510,10 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
     const key = siteKey(page.url);
     if (!sites.has(key)) sites.set(key, {key, label: new URL(page.url).hostname, pages: [], targets: []});
     sites.get(key).pages.push(page);
+  }
+  if (prerender) {
+    for (const site of sites.values()) site.group = prerenderGroup(site.pages);
+    renderRuleGroups();
   }
   for (const target of targets) {
     sites.get(siteKey(target.site))?.targets.push(target);
@@ -728,6 +774,7 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
     const key = siteFromUrl();
     if (key !== inspectedSite || (new URL(location.href).searchParams.has('site') && byId('evidence-site').value !== key)) setInspection(key);
     showEvidenceFromUrl();
+    applyRuleFilters();
     showView();
   });
 
@@ -862,7 +909,7 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
       uniqueText(rows.map(row => siteResult(row, 'firefox'))),
       rows.length ? uniqueText(rows.map(displayVerdict)) : noTarget,
       rows.length ? uniqueText(rows.map(rowCause)) : unmatchedReason(pages),
-      ...(prerender ? [prerenderLabel(pages)] : []),
+      ...(prerender ? [prerenderLabel(pages),ruleGroups[prerenderGroup(pages)] ?? '—'] : []),
     ];
   }
 
@@ -883,8 +930,10 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
     const scope = byId('site-scope').value;
     const result = byId('site-result').value;
     const sort = byId('site-sort').value;
+    const group = byId('rule-group').value;
     const stage = byId('prerender-stage').value;
     visibleSites = [...sites.values()]
+      .filter(site => !group || site.group === group)
       .filter(site => !stage || site.pages.some(page => page.prerender?.[stage]))
       .filter(site => !query || site.pages.some(page => page.url.toLowerCase().includes(query)))
       .map(site => ({...site, rows: site.targets.filter(row => !scope || reportScope(row) === scope)}))
@@ -902,7 +951,7 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
   byId('comparison-filters').addEventListener('submit', event => event.preventDefault());
   byId('export-sites').addEventListener('click', () => {
     const header = ['Site', 'Scope filter', 'Chrome result', 'Firefox result', 'Verdict', 'Cause'];
-    if (prerender) header.push('Chrome prerender');
+    if (prerender) header.push('Chrome prerender','Prerender rule type');
     const scope = byId('site-scope').value || 'All scopes';
     const data = visibleSites.map(site => [site.label, scope, ...site.cells]);
     downloadCsv('speculation-prefetch-sites.csv', header, data);
@@ -1051,6 +1100,7 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
   setInspection(inspectedSite);
   showEvidenceFromUrl();
   renderSites();
+  applyRuleFilters();
   renderDifferences();
   byId('startup-overview').hidden = true;
   byId('report-content').hidden = false;

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=gap-table">
-  <script type="module" src="dashboard.js?v=gap-table"></script>
+  <link rel="stylesheet" href="styles.css?v=rule-groups">
+  <script type="module" src="dashboard.js?v=rule-groups"></script>
 </head>
 <body>
   <header class="topbar">
@@ -110,7 +110,15 @@
             <h3 id="prerender-title">Chrome prerender</h3>
             <p class="muted" id="prerender-note">Prerender was not measured in this run.</p>
             <dl id="prerender-stages" class="metrics" hidden></dl>
-            <div id="prerender-links" class="finding-links" hidden></div>
+            <div id="prerender-groups" hidden>
+              <div class="comparison-scroll">
+                <table aria-label="Public sites by declared rules" aria-describedby="rule-note">
+                  <thead><tr><th scope="col">Public sites by rule type</th><th scope="col">Declared</th><th scope="col">Started</th><th scope="col">Activated</th></tr></thead>
+                  <tbody id="rule-rows"></tbody>
+                </table>
+              </div>
+              <p id="rule-note" class="muted"></p>
+            </div>
           </section>
           <div class="diagnostics-grid">
             <section class="scope-card" aria-labelledby="causes-title">
@@ -252,6 +260,9 @@
               <option value="inconclusive-reuse">Inconclusive · Chrome reused</option>
               <option value="unavailable">No matched target</option>
             </select></label>
+            <label id="rule-filter" hidden>Rule type<select id="rule-group">
+              <option value="">All rule types</option>
+            </select></label>
             <label id="prerender-filter" hidden>Chrome prerender<select id="prerender-stage">
               <option value="">All stages</option>
               <option value="declared">Rules declared</option>
@@ -274,6 +285,7 @@
                   <th scope="col">Verdict</th>
                   <th scope="col">Cause</th>
                   <th scope="col" id="prerender-column" hidden>Chrome prerender</th>
+                  <th scope="col" id="rule-column" hidden>Rule type</th>
                 </tr>
               </thead>
               <tbody id="site-rows"></tbody>

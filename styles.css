@@ -598,3 +598,16 @@ button.timing-toggle:not(:disabled):hover { box-shadow: none; }
 
 #prerender-detail, [aria-labelledby="prerender-title"] { margin-block-end: .65rem; overflow-wrap: anywhere; }
 #prerender-note, #prerender-detail p { margin-block: .3rem; font-size: .8rem; }
+#prerender-groups table { font-size: .81rem; font-variant-numeric: tabular-nums; }
+#prerender-groups :is(th,td) { color: var(--text); padding: .4rem .7rem; }
+#prerender-groups :is(td,th:not(:first-child)) { text-align: end; width: 18%; }
+#prerender-groups thead th { background: var(--inset); border: 0; }
+#prerender-groups tbody tr:last-child { background: var(--inset); font-weight: 600; }
+#prerender-groups a { display: inline-block; min-width: 2rem; }
+#rule-note { margin-top: .4rem; font-size: .77rem; }
+@media (min-width: 761px) {
+  #comparison-filters:has(#rule-filter:not([hidden])) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (max-width: 540px) {
+  #prerender-groups :is(th,td) { padding: .35rem .2rem; font-size: .72rem; }
+}

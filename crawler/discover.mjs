@@ -10,7 +10,7 @@ const ranked = archive ? JSON.parse(input).flatMap(row=>{
   try {
     const url=new URL(row.url);
     if (url.protocol!=='https:' || url.username || url.password) return [];
-    return [{url:url.href,rank:Number(row.rank),source:'HTTP Archive'}];
+    return [{url:url.href,rank:Number(row.rank),source:'HTTP Archive',archivePrerender:String(row.has_prerender)==='true'}];
   } catch {return [];}
 }) : input.trim().split(/\r?\n/).flatMap(line => {
   const [rank, domain] = line.split(',');
@@ -86,7 +86,7 @@ await Promise.all(Array.from({length:workers}, async () => {
         const target = new URL(match[0]);
         return source.origin !== target.origin && source.protocol === target.protocol && site(source) === site(target);
       }));
-      results[index] = {...row,status:response.status,final:response.url,header:!!response.headers.get('speculation-rules'),inline:prefetch.length,sameSiteHint:containsSameSiteCrossOrigin};
+      results[index] = {...row,status:response.status,final:response.url,header:!!response.headers.get('speculation-rules'),inline:prefetch.length,prerenderInline:matches.filter(rule=>/"prerender"\s*:/.test(rule)).length,sameSiteHint:containsSameSiteCrossOrigin};
     } catch (error) {
       results[index] = {...row,error:error.cause?.code ?? error.name};
     }
@@ -94,4 +94,4 @@ await Promise.all(Array.from({length:workers}, async () => {
   }
 }));
 await writeFile(output,JSON.stringify({startedAt,completedAt:new Date().toISOString(),source:listId ? (archive?'HTTP Archive ':'Tranco ') + listId + ' and known seeds' : 'Known seeds',rows:results},null,2));
-console.log(JSON.stringify({screened:results.length,http200:results.filter(r=>r.status===200).length,detected:results.filter(r=>r.inline||r.header).length,sameSiteHints:results.filter(r=>r.sameSiteHint).length}));
+console.log(JSON.stringify({screened:results.length,http200:results.filter(r=>r.status===200).length,detected:results.filter(r=>r.inline||r.header||r.prerenderInline).length,sameSiteHints:results.filter(r=>r.sameSiteHint).length}));

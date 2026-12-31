@@ -216,17 +216,33 @@ const clickListener = `send => document.addEventListener('click', event => {
   send(JSON.stringify({href: anchor?.href ?? null, trusted: event.isTrusted, at: performance.timeOrigin + event.timeStamp}));
 }, {capture: true, once: true})`;
 
-export async function tab(browser) {
+export async function tab(browser, {prerender = false} = {}) {
   const {rpc} = browser;
   if (browser.engine === 'chrome') {
     const {browserContextId} = await rpc.call('Target.createBrowserContext');
-    const {targetId} = await rpc.call('Target.createTarget', {url: 'about:blank', browserContextId});
-    const {sessionId} = await rpc.call('Target.attachToTarget', {targetId, flatten: true});
+    const {targetId} = await rpc.call('Target.createTarget', {url: 'about:blank', browserContextId, forTab:prerender});
+    const {sessionId:root} = await rpc.call('Target.attachToTarget', {targetId, flatten: true});
+    let sessionId = prerender ? null : root;
     const call = (method, params) => rpc.call(method, params, sessionId);
     const events = [];
+    const sessions = new Map();
     const unobserve = rpc.observe(event => {
+      if (event.sessionId === root && prerender) {
+        const {targetInfo,sessionId:child} = event.params;
+        if (event.method === 'Target.attachedToTarget' && targetInfo.type === 'page') {
+          sessions.set(targetInfo.targetId, child);
+          if (!targetInfo.subtype) sessionId = child;
+        }
+        if (event.method === 'Target.targetInfoChanged' && !targetInfo.subtype && sessions.has(targetInfo.targetId)) {
+          sessionId = sessions.get(targetInfo.targetId);
+        }
+      }
       if (event.sessionId === sessionId) events.push(event);
     });
+    if (prerender) {
+      await rpc.call('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:false,flatten:true},root);
+      if (!sessionId) throw new Error('Chrome page session unavailable');
+    }
     await Promise.all(['Page.enable','Network.enable','Preload.enable'].map(method => call(method)));
     await call('Emulation.setDeviceMetricsOverride', {width: 1365, height: 900, deviceScaleFactor: 1, mobile: false});
     return {

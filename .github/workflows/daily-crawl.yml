@@ -70,8 +70,9 @@ jobs:
           printf 'CHROME_BIN=%s\n' "$PWD/.work/browsers/chrome-linux64/chrome" >> "$GITHUB_ENV"
           printf 'FIREFOX_BIN=%s\n' "$PWD/.work/browsers/firefox/firefox" >> "$GITHUB_ENV"
           npm ci --prefix crawler
-      - name: Restore the original archive cohort
+      - name: Restore archive entries and prerender candidates
         env:
+          DAILY_PRERENDER_CANDIDATES: ${{ secrets.DAILY_PRERENDER_CANDIDATES }}
           DAILY_CRAWL_COHORT_1: ${{ secrets.DAILY_CRAWL_COHORT_1 }}
           DAILY_CRAWL_COHORT_2: ${{ secrets.DAILY_CRAWL_COHORT_2 }}
         run: node crawler/daily-crawl.mjs cohort
@@ -109,8 +110,9 @@ jobs:
           pattern: crawl-shard-*
           path: .work/daily-crawl/shards
           merge-multiple: true
-      - name: Restore the original archive cohort
+      - name: Restore archive entries and prerender candidates
         env:
+          DAILY_PRERENDER_CANDIDATES: ${{ secrets.DAILY_PRERENDER_CANDIDATES }}
           DAILY_CRAWL_COHORT_1: ${{ secrets.DAILY_CRAWL_COHORT_1 }}
           DAILY_CRAWL_COHORT_2: ${{ secrets.DAILY_CRAWL_COHORT_2 }}
         run: node crawler/daily-crawl.mjs cohort

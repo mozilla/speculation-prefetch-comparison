@@ -2,7 +2,7 @@ import {readFile, writeFile, mkdir, appendFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {parseArgs} from 'node:util';
 import {launch} from './browsers.mjs';
-import {clean, replay} from './replay.mjs';
+import {clean, replay, probePrerender} from './replay.mjs';
 
 const {values} = parseArgs({options:{
   output:{type:'string'}, discovery:{type:'string'}, url:{type:'string',multiple:true,default:[]},
@@ -21,7 +21,7 @@ for(const url of [...values.url,...(values.discovery?leads:[])]) {
   if(!clean(url)) throw Error('Invalid entry URL: '+url);
   selected.set(url,{...screening.get(url),url,source:screening.get(url)?.source ?? 'Explicit page'});
 }
-for(const row of discovery.rows.filter(r=>r.status===200&&(r.header||r.inline)).sort((a,b)=>Number(b.sameSiteHint)-Number(a.sameSiteHint)||(a.rank??Infinity)-(b.rank??Infinity))) {
+for(const row of discovery.rows.filter(r=>r.archivePrerender || (r.status===200&&(r.header||r.inline||r.prerenderInline))).sort((a,b)=>Number(b.sameSiteHint)-Number(a.sameSiteHint)||(a.rank??Infinity)-(b.rank??Infinity))) {
   const key=clean(row.final) ?? row.url;
   if(!selected.has(key)) selected.set(key,{...row,url:key});
 }
@@ -48,9 +48,9 @@ try {
   const buildKey=([chrome,firefox])=>JSON.stringify([chrome.build,firefox.build]);
   if(workers.some(pair=>buildKey(pair)!==buildKey(workers[0]))) throw Error('Workers disagree on browser build or effective preferences');
   const [chrome,firefox]=workers[0];
-  const metadata={startedAt,chrome:chrome.build,firefox:firefox.build,dwellMs:dwell,workers:workers.length,
+  const metadata={startedAt,prerenderTracking:true,chrome:chrome.build,firefox:firefox.build,dwellMs:dwell,workers:workers.length,
     timing:'reuse-before-load',source:discovery.source,screened:discovery.rows.length,screenedHttp200:discovery.rows.filter(r=>r.status===200).length,
-    screenedWithRuleSignal:discovery.rows.filter(r=>r.header||r.inline).length,eligibleEntries:selected.size,planned:entries.length};
+    screenedWithRuleSignal:discovery.rows.filter(r=>r.header||r.inline||r.prerenderInline).length,eligibleEntries:selected.size,planned:entries.length};
   await writeFile(join(output,'run.json'),JSON.stringify(metadata,null,2));
   let cursor=0;
   await Promise.all(workers.map(async pair=>{
@@ -62,6 +62,13 @@ try {
         row=await replay(entries[index],pair,dwell,save);
       } catch(error) {
         row={url:entries[index].url,source:entries[index].source,rank:entries[index].rank,coverage:'Replay error',error:error.message,targets:[]};
+      }
+      if (row.prerender?.declared) {
+        try {
+          Object.assign(row.prerender,await probePrerender(row.url,pair[0],dwell));
+        } catch {
+          row.prerender.issue='Prerender replay error';
+        }
       }
       results[index]=row;
       await appendFile(join(output,'progress.jsonl'),JSON.stringify({index,row})+'\n');

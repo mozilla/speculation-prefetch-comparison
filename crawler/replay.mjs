@@ -1,3 +1,4 @@
+import {prerenderPlan,prerenderResult} from './prerender.mjs';
 import {captureNetwork} from './network.mjs';
 import {getDomain} from 'tldts';
 import {tab, wait} from './browsers.mjs';
@@ -98,7 +99,6 @@ function candidateDetails(page, doc) {
   }
 
   const prefetchRules = [];
-  const prerenderRules = [];
   for (const rule of rules.values()) {
     try {
       const data = JSON.parse(rule.sourceText);
@@ -114,10 +114,9 @@ function candidateDetails(page, doc) {
           }
         }
       }
-      for (const item of data.prerender ?? []) prerenderRules.push({kind: rule.url ? 'HTTP header' : 'Inline', rule: item});
     } catch {}
   }
-  return {candidates: [...candidates.values()], prefetchRules, prerenderRules, ruleErrors: [...rules.values()].flatMap(r => r.errorMessage ? [r.errorMessage] : [])};
+  return {candidates: [...candidates.values()], prefetchRules, ruleErrors: [...rules.values()].flatMap(r => r.errorMessage ? [r.errorMessage] : [])};
 }
 
 function chromeEvidence(events, url) {
@@ -333,6 +332,42 @@ async function prepareClick(pages, url, label, points) {
   return confirmed.every(Boolean);
 }
 
+export async function probePrerender(entry, browser, dwellMs) {
+  const page=await tab(browser,{prerender:true});
+  try {
+    const doc=await load(page,entry,'chrome');
+    if (doc.status!==200) return {issue:'Entry unavailable on replay'};
+    const plan=prerenderPlan(page.events);
+    if (!plan.declared) return {issue:'Rules absent on replay'};
+    const candidates=plan.candidates.flatMap(({key,nodeIds})=>{
+      const url=clean(key.url);
+      if (!url || key.targetHint==='Blank') return [];
+      return [{url,nodeIds,scope:scope(doc.url,url)}];
+    });
+    const selection=await matchCandidate(selectCandidates(candidates,doc,doc),[page]);
+    const result=(target,navigation)=>prerenderResult(plan,page.events,target,navigation);
+    if (!selection) return {...result(),issue:'No eligible visible link'};
+    const {candidate:{url},points,label}=selection;
+    if (!await prepareClick([page],url,label,points)) return {...result(),issue:'Link moved before click'};
+    const [{x,y}]=points;
+    await page.input('down',x,y);
+    await wait(dwellMs);
+    await page.input('up',x,y);
+    for (let i=0;i<24;i++) {
+      await wait(200);
+      try {
+        const nav=JSON.parse(await page.evaluate('JSON.stringify({url:location.href,timeOrigin:performance.timeOrigin,activationStart:performance.getEntriesByType("navigation")[0]?.activationStart})'));
+        if (nav.timeOrigin===doc.timeOrigin || !clean(nav.url)) continue;
+        nav.url=clean(nav.url);
+        return {...result(url,nav),issue:nav.url!==url?'Different destination':undefined};
+      } catch {}
+    }
+    return {...result(url),issue:'Navigation unobserved'};
+  } finally {
+    await page.close();
+  }
+}
+
 export async function replay(entry, browsers, dwellMs, raw) {
   const offsets=await browsers[1].logOffsets();
   const pages=[];
@@ -343,6 +378,10 @@ export async function replay(entry, browsers, dwellMs, raw) {
     const [chrome,firefox]=pages;
     const [cdoc,fdoc]=await Promise.all([load(chrome,entry.url,'chrome'),load(firefox,entry.url,'firefox')]);
     const record={url:entry.url, chrome:summarizeDocument(cdoc), firefox:summarizeDocument(fdoc), targets:[], source:entry.source,rank:entry.rank};
+    if (cdoc.status===200) {
+      const {declared,sources}=prerenderPlan(chrome.events);
+      record.prerender={declared,sources};
+    }
     if(!cdoc.url||!fdoc.url) return {...record,coverage:'Entry page unavailable'};
     const {candidates,prefetchRules,ruleErrors}=candidateDetails(chrome,cdoc);
     record.prefetchRules=prefetchRules.map(r=>({kind:r.kind,eagerness:r.eagerness}));

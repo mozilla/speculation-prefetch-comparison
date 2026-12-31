@@ -172,7 +172,7 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
     ? 'Counts are matched target pairs from the full crawl. A redirect that changes scope is grouped under its Firefox prefetch destination.'
     : 'Counts are all matched target pairs from the pre-click baseline.';
   byId('discovery-method').textContent = activation
-    ? meta.source + ' · ' + number(meta.detectionSignals) + ' inline prefetch or rules-header signals from ' + number(meta.screened) + ' HTTP screens. ' + number(meta.screenedHttp200) + ' returned HTTP 200. This pass can miss rules inserted after page load.'
+    ? meta.source + ' · ' + number(meta.detectionSignals) + ' inline rules or rules-header signals from ' + number(meta.screened) + ' HTTP screens. ' + number(meta.screenedHttp200) + ' returned HTTP 200. This pass can miss rules inserted after page load.'
     : 'The baseline screened a hand-picked list using HTTP and a short rendered Chrome pass.';
   function addMetrics(container, rows) {
     for (const [label,value,tone] of rows) {
@@ -196,11 +196,58 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
   ].filter(Boolean).join(' · ');
   byId('coverage-note').textContent = 'Each stage counts distinct entry-site hosts with www and bare hostnames combined. A site may have several entry URLs or matched target pairs.';
   addMetrics('coverage-stages', [
-    ['Rules found', funnel?.rules], ['Link matched', funnel?.matched], ['Triggered', funnel?.triggered],
+    ['Prefetch rules found', funnel?.rules], ['Link matched', funnel?.matched], ['Triggered', funnel?.triggered],
     ['Chrome ready', aggregate.chromeReadySites, 'chrome-metric'],
     ['Firefox completed', aggregate.firefoxCompletedSites, 'firefox-metric'],
     ['Chrome reuse', funnel?.chromeUsed, 'chrome-metric'], ['Firefox reuse', funnel?.firefoxUsed, 'firefox-metric'],
   ]);
+  const stages = {declared:'Rules declared',started:'Started',activated:'Activated'};
+  const prerender = aggregate.prerender;
+  if (prerender) {
+    for (const id of ['prerender-stages','prerender-links','prerender-filter','prerender-column']) byId(id).hidden = false;
+    byId('prerender-note').textContent = 'Distinct sites across the full crawl. Chrome reads declarations on the entry page. A separate replay checks for a running prerender and clicks at most one eligible link. Activation requires a matching destination with a positive activationStart.' +
+      (meta.prerenderAdditions ? ' Includes '+number(meta.prerenderAdditions)+' additional archive entries.' : '');
+    addMetrics('prerender-stages', [['Sites checked',prerender.checked],
+      ...Object.entries(stages).map(([key,label])=>[label,prerender[key],'chrome-metric'])]);
+    for (const [key,label] of Object.entries(stages)) {
+      const link=el('a',label+' · '+number(publicAggregate.prerender[key])+' public','subtle-link');
+      link.href='#site-overview';
+      link.addEventListener('click',()=>{
+        byId('comparison-filters').reset();
+        byId('prerender-stage').value=key;
+        renderSites();
+      });
+      byId('prerender-links').append(link);
+    }
+  }
+
+  function prerenderLabel(pages) {
+    const observations=pages.map(page=>page.prerender).filter(Boolean);
+    if (!observations.length) return 'Unavailable';
+    return observations.some(p=>p.activated) ? 'Activated' : observations.some(p=>p.started) ? 'Started'
+      : observations.some(p=>p.declared) ? 'Rules declared' : 'No rules observed';
+  }
+
+  function renderPrerender(pages) {
+    const panel=byId('prerender-detail');
+    panel.hidden=!prerender || !pages.length;
+    if (panel.hidden) return;
+    panel.replaceChildren(el('h2','Chrome prerender'),el('p','Separate Chrome replay. Network requests below belong to the prefetch comparison.','muted'));
+    for (const page of pages) {
+      const p=page.prerender;
+      const line=el('p');
+      if (pages.length>1) line.append(urlLink(page.url),' · ');
+      line.append(el('strong',prerenderLabel([page])));
+      if (p?.declared) {
+        line.append(' · '+quantity(p.declared,'rule')+' · '+p.sources.join(' + '));
+        if (p.target) line.append(' → ',urlLink(p.target));
+        const detail=[p.otherStarted && 'Start observed on another link',p.status && 'CDP '+p.status,p.reason,p.activated && 'activationStart '+p.activationStart.toFixed(1)+' ms',p.issue];
+        if (!p.activated && !p.issue) detail.push(p.started?'Activation unobserved':'Start unobserved');
+        line.append(el('span',' · '+detail.filter(Boolean).join(' · '),'muted'));
+      }
+      panel.append(line);
+    }
+  }
   const rowCause = row => diagnosedPrefetchCause(row) ?? row.cause;
   const causeBugs = {
     'Opaque Response Blocking': 2099401,
@@ -523,6 +570,7 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
 
   function renderPairs() {
     const site = sites.get(inspectedSite) ?? {label:inspectedSite || 'Unknown site', pages:[], targets:[]};
+    renderPrerender(site.pages);
     const scope = byId('pair-scope').value;
     const rows = site.targets.filter(target => !scope || reportScope(target) === scope)
       .sort((a, b) => verdicts[verdictOf(a)].order - verdicts[verdictOf(b)].order);
@@ -814,6 +862,7 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
       uniqueText(rows.map(row => siteResult(row, 'firefox'))),
       rows.length ? uniqueText(rows.map(displayVerdict)) : noTarget,
       rows.length ? uniqueText(rows.map(rowCause)) : unmatchedReason(pages),
+      ...(prerender ? [prerenderLabel(pages)] : []),
     ];
   }
 
@@ -834,7 +883,9 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
     const scope = byId('site-scope').value;
     const result = byId('site-result').value;
     const sort = byId('site-sort').value;
+    const stage = byId('prerender-stage').value;
     visibleSites = [...sites.values()]
+      .filter(site => !stage || site.pages.some(page => page.prerender?.[stage]))
       .filter(site => !query || site.pages.some(page => page.url.toLowerCase().includes(query)))
       .map(site => ({...site, rows: site.targets.filter(row => !scope || reportScope(row) === scope)}))
       .filter(site => (!scope || site.rows.length) && matchesSiteResult(site.rows, result))
@@ -851,6 +902,7 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
   byId('comparison-filters').addEventListener('submit', event => event.preventDefault());
   byId('export-sites').addEventListener('click', () => {
     const header = ['Site', 'Scope filter', 'Chrome result', 'Firefox result', 'Verdict', 'Cause'];
+    if (prerender) header.push('Chrome prerender');
     const scope = byId('site-scope').value || 'All scopes';
     const data = visibleSites.map(site => [site.label, scope, ...site.cells]);
     downloadCsv('speculation-prefetch-sites.csv', header, data);

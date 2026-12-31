@@ -50,13 +50,19 @@ const sitePages=pages.map(site=>({
   url:publicUrl(site.url),chrome:publicBrowserPage(site.chrome),firefox:publicBrowserPage(site.firefox),
   sources:[...new Set((site.prefetchRules??[]).map(r=>r.kind))],
   eagerness:[...new Set((site.prefetchRules??[]).map(r=>r.eagerness))],
+  prerender:site.prerender && {
+    declared:site.prerender.declared,sources:site.prerender.sources,started:site.prerender.started,
+    otherStarted:site.prerender.otherStarted,activated:site.prerender.activated,target:publicUrl(site.prerender.target),
+    activationStart:site.prerender.activationStart,status:site.prerender.status,
+    reason:site.prerender.reason,issue:site.prerender.issue,
+  },
   coverage:site.coverage,attempts:site.attemptCount,rank:site.rank,candidateCount:site.candidates,sameSiteCandidateCount:site.sameSiteCandidates,parseErrors:site.ruleErrors,
 }));
 const replayed=new Map(sitePages.map(row=>[row.url,row]));
 const inventory=discovery.rows.filter(row=>publicUrl(row.url)).map(row=>{
   const url=publicUrl(row.url), replay=replayed.get(publicUrl(row.final)??url);
   return {url,rank:row.rank,source:row.source,http:row.status,chrome:replay?.chrome.http,firefox:replay?.firefox.http,
-    detection:row.inline?'Inline prefetch':row.header?'Rules header':row.status===200?'Rule signal unobserved':'Screening incomplete',paired:Boolean(replay)};
+    detection:row.inline?'Inline prefetch':row.prerenderInline?'Inline prerender':row.header?'Rules header':row.archivePrerender?'Archive prerender':row.status===200?'Rule signal unobserved':'Screening incomplete',paired:Boolean(replay)};
 });
 const distinct=rows=>new Set(rows.map(r=>new URL(r.site??r.url).hostname.replace(/^www\./,''))).size;
 const filter=(fn)=>distinct(targets.filter(fn));
@@ -70,7 +76,7 @@ const funnel={
   firefoxUsed:filter(t=>t.firefox.activation?.state==='used'),
 };
 const report={
-  meta:{id,label,startedAt:run.startedAt,completedAt:run.completedAt,source:run.source,
+  meta:{id,label,prerenderTracking:run.prerenderTracking,prerenderAdditions:run.prerenderAdditions,startedAt:run.startedAt,completedAt:run.completedAt,source:run.source,
     chrome:run.chrome.product.replace(/^Chrome\//,''),firefox:run.firefox.version,firefoxId:run.firefox.id,
     chromeRevision:run.chrome.revision,preferences:run.firefox.preferences,screened:run.screened,screenedHttp200:run.screenedHttp200,
     detectionSignals:run.screenedWithRuleSignal,eligibleEntries:run.eligibleEntries,paired:run.sites.length,publicEntries:pages.length,dwellMs:run.dwellMs,timing:run.timing,funnel,

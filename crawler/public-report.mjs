@@ -25,6 +25,11 @@ function aggregate({meta, sitePages, targets}) {
   }
   return {
     sites: countSites(sitePages),
+    prerender: meta.prerenderTracking ? {
+      checked:countSites(sitePages.filter(page=>page.prerender)),
+      ...Object.fromEntries(['declared','started','activated'].map(stage=>
+        [stage,countSites(sitePages.filter(page=>page.prerender?.[stage]))])),
+    } : undefined,
     chromeReadySites: counts(row => row.chrome.outcome === 'ready'),
     firefoxCompletedSites: counts(row => row.firefox.outcome === 'response'),
     matchedPairs: targets.length,

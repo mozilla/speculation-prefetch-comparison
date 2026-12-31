@@ -578,3 +578,6 @@ button.timing-toggle:not(:disabled):hover { box-shadow: none; }
 .net-track::after { content: ''; position: absolute; left: var(--zero); height: 100%; width: 1px; background: var(--text); }
 .net-track span { position: absolute; top: 2px; bottom: 2px; min-width: 2px; background: var(--chrome); }
 .net-panel + .net-panel .net-track span { background: var(--firefox); }
+
+#prerender-detail, [aria-labelledby="prerender-title"] { margin-block-end: .65rem; overflow-wrap: anywhere; }
+#prerender-note, #prerender-detail p { margin-block: .3rem; font-size: .8rem; }

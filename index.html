@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=network-inspect">
-  <script type="module" src="dashboard.js?v=site-lookup"></script>
+  <link rel="stylesheet" href="styles.css?v=prerender">
+  <script type="module" src="dashboard.js?v=prerender"></script>
 </head>
 <body>
   <header class="topbar">
@@ -92,6 +92,12 @@
           <h2 id="coverage-title">Sites by crawl stage</h2>
           <p class="muted" id="coverage-note"></p>
           <dl id="coverage-stages" class="metrics coverage-metrics" aria-labelledby="coverage-title"></dl>
+          <section class="scope-card" aria-labelledby="prerender-title">
+            <h3 id="prerender-title">Chrome prerender</h3>
+            <p class="muted" id="prerender-note">Prerender was not measured in this run.</p>
+            <dl id="prerender-stages" class="metrics" hidden></dl>
+            <div id="prerender-links" class="finding-links" hidden></div>
+          </section>
           <div class="diagnostics-grid">
             <section class="scope-card" aria-labelledby="causes-title">
               <h3 id="causes-title">Firefox observations by cause</h3>
@@ -116,6 +122,7 @@
             <a id="inspected-source" class="glass" hidden>Gecko source</a>
           </header>
 
+          <section class="scope-card" id="prerender-detail" hidden></section>
           <div class="comparison-card">
             <div class="section-heading comparison-heading">
               <div class="inline-title">
@@ -231,6 +238,12 @@
               <option value="inconclusive-reuse">Inconclusive · Chrome reused</option>
               <option value="unavailable">No matched target</option>
             </select></label>
+            <label id="prerender-filter" hidden>Chrome prerender<select id="prerender-stage">
+              <option value="">All stages</option>
+              <option value="declared">Rules declared</option>
+              <option value="started">Started</option>
+              <option value="activated">Activated</option>
+            </select></label>
             <label>Sort by<select id="site-sort">
               <option value="verdict">Investigation priority</option>
               <option value="site">Site A–Z</option>
@@ -246,6 +259,7 @@
                   <th scope="col" class="firefox-metric">Firefox result</th>
                   <th scope="col">Verdict</th>
                   <th scope="col">Cause</th>
+                  <th scope="col" id="prerender-column" hidden>Chrome prerender</th>
                 </tr>
               </thead>
               <tbody id="site-rows"></tbody>

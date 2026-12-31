@@ -1,3 +1,4 @@
+import {extendCohort} from './prerender-cohort.mjs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createCipheriv, createDecipheriv, createHash, randomBytes} from 'node:crypto';
@@ -13,7 +14,7 @@ const shardCount = 16;
 const workers = 3;
 const entriesPerBrowserPair = 20;
 const dwellMs = 1600;
-const buildFields = ['chrome','firefox','timing','dwellMs'];
+const buildFields = ['chrome','firefox','timing','dwellMs','prerenderTracking'];
 const readJson = async path => JSON.parse(await readFile(path,'utf8'));
 const writeJson = (path,value) => writeFile(path,JSON.stringify(value)+'\n');
 const [command, shardArgument] = process.argv.slice(2);
@@ -33,7 +34,9 @@ async function restoreCohort() {
   assert.ok(rows.length === cohortSize && new Set(rows.map(row=>row.url)).size === cohortSize,
     'Archive cohort must include exactly 4,033 distinct entry URLs');
   await mkdir(work,{recursive:true});
-  await writeFile(cohortPath,data,{mode:0o600});
+  const discovery=extendCohort(JSON.parse(data),process.env.DAILY_PRERENDER_CANDIDATES);
+  await writeFile(cohortPath,JSON.stringify(discovery),{mode:0o600});
+  console.log(JSON.stringify({entries:discovery.rows.length,prerenderAdditions:discovery.prerenderAdditions ?? 0}));
 }
 
 function sameBuild(run,reference) {
@@ -135,17 +138,18 @@ async function mergeShards() {
       run.sites.every((site,index)=>site.url === expected[index].url),'Unexpected or incomplete crawl shard');
     for (const site of run.sites) entries.set(site.url,site);
   }
-  assert.equal(entries.size,cohortSize,'Crawl did not cover the full archive cohort');
+  assert.equal(entries.size,discovery.rows.length,'Crawl did not cover the full archive cohort');
   const sites = discovery.rows.map(row=>entries.get(row.url));
   await writeJson(join(work,'run.json'),{
     ...reference,
     startedAt:runs.map(run=>run.startedAt).sort()[0],
     completedAt:runs.map(run=>run.completedAt).sort().at(-1),
     screened:cohortSize,
+    prerenderAdditions:discovery.prerenderAdditions ?? 0,
     screenedHttp200:discovery.rows.filter(row=>row.status === 200).length,
     screenedWithRuleSignal:discovery.rows.filter(row=>row.header || row.inline).length,
-    eligibleEntries:cohortSize,
-    planned:cohortSize,
+    eligibleEntries:discovery.rows.length,
+    planned:discovery.rows.length,
     sites,
   });
   console.log(JSON.stringify({entries:sites.length,matched:sites.filter(site=>site.targets.length).length,

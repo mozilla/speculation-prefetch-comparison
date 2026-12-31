@@ -314,8 +314,25 @@ summary { cursor: pointer; }
 .coverage-metrics { grid-template-columns: repeat(7, minmax(0, 1fr)); margin-block: .45rem .6rem; }
 .finding-main { margin-block: .55rem .65rem; padding: .85rem 1rem; }
 .finding-text { font-weight: 640; font-size: clamp(.98rem, 2vw, 1.15rem); }
-.finding-sites { display: flex; flex-wrap: wrap; column-gap: 1.15rem; row-gap: .18rem; margin: .36rem 0; padding: 0; list-style-type: none; }
-.finding-sites a { font-family: var(--mono); font-size: .82rem; }
+#gap-breakdown { margin-block: .24rem; }
+#gap-list { margin-top: .7rem; padding-top: .58rem; border-top: 1px solid var(--line); font-size: .81rem; }
+#gap-list summary { color: var(--link); font-weight: 600; width: fit-content; }
+.gap-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-block: .6rem; }
+.gap-tools input { width: min(100%, 19rem); }
+#gap-count { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+#gap-list .comparison-scroll { max-height: min(48vh, 26rem); }
+.gap-table { border-collapse: separate; border-spacing: 0; }
+.gap-table thead th { position: sticky; top: 0; background: var(--inset); border-top: 0; color: var(--text); }
+.gap-table tbody th { font: 500 .78rem var(--mono); overflow-wrap: anywhere; }
+.gap-table tbody tr:is(:hover,:focus-within) { background: var(--selected); }
+.gap-table td:last-child a { display: block; white-space: nowrap; }
+@media (max-width: 760px) {
+  .gap-table thead { position: absolute; clip-path: inset(100%); width: 1px; height: 1px; overflow: hidden; }
+  .gap-table tbody tr { display: grid; gap: .13rem; border-bottom: 1px solid var(--line); padding: .55rem; }
+  .gap-table tbody :is(th,td) { padding: 0; border: 0; }
+  .gap-table td:last-child:not(:has(a)) { display: none; }
+  .gap-tools input { width: 100%; }
+}
 .finding-links { display: flex; flex-wrap: wrap; gap: .2rem 1rem; margin-block-start: .35rem; font-size: .8rem; }
 #finding-detail, #gap-breakdown, #crawl-units, #coverage-note, #cause-note, #history-note { font-size: .79rem; color: var(--muted); }
 #crawl-units { margin-block-end: .8rem; }

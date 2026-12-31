@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=prerender">
-  <script type="module" src="dashboard.js?v=prerender"></script>
+  <link rel="stylesheet" href="styles.css?v=gap-table">
+  <script type="module" src="dashboard.js?v=gap-table"></script>
 </head>
 <body>
   <header class="topbar">
@@ -79,12 +79,26 @@
           <section class="finding-main" aria-label="Key finding">
             <p id="finding" class="finding-text"></p>
             <p id="gap-breakdown" class="muted"></p>
-            <ul id="finding-sites" class="finding-sites" hidden></ul>
             <p class="muted" id="finding-detail"></p>
             <div class="finding-links">
               <a class="subtle-link" href="#evidence" id="jump-gap">Inspect Firefox gaps</a>
-              <a class="subtle-link" href="#evidence" id="jump-inconclusive">Inspect inconclusive targets where Chrome reused</a>
+              <a class="subtle-link" href="#evidence" id="jump-inconclusive">Inspect inconclusive pairs</a>
             </div>
+            <details id="gap-list" hidden>
+              <summary id="gap-list-title"></summary>
+              <div class="gap-tools">
+                <input id="gap-search" type="search" aria-label="Search gap sites, observations and bugs" placeholder="Search site, observation or bug">
+                <select id="gap-verdict" aria-label="Filter by verdict"><option value="">All verdicts</option></select>
+                <span id="gap-count" class="muted" role="status"></span>
+              </div>
+              <div class="comparison-scroll" tabindex="0" role="region" aria-labelledby="gap-list-title">
+                <table class="gap-table" aria-labelledby="gap-list-title">
+                  <thead><tr><th scope="col">Site</th><th scope="col">Verdict</th><th scope="col">Firefox observation</th><th scope="col">Bugzilla</th></tr></thead>
+                  <tbody id="finding-sites"></tbody>
+                </table>
+                <p id="gap-empty" class="empty" hidden>No matching sites. Try another search or verdict.</p>
+              </div>
+            </details>
           </section>
           <dl id="metrics" class="metrics" aria-label="Sites in the full crawl"></dl>
           <p class="muted" id="crawl-units"></p>

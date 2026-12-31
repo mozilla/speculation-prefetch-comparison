@@ -145,8 +145,8 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
   const publicBreakdown = (count, publicCount) => count > publicCount
     ? ' (' + number(publicCount) + ' public' + withheld(count, publicCount) + ')' : '';
   byId('gap-breakdown').hidden = !activation;
-  byId('gap-breakdown').textContent = quantity(aggregate.reuseGapSites, 'site') + ' where Firefox did not reuse the prefetch · '
-    + quantity(aggregate.prefetchOnlyGapSites, 'additional site') + ' where Firefox prefetch failed'
+  byId('gap-breakdown').textContent = quantity(aggregate.reuseGapSites, 'site') + ' without reuse · '
+    + quantity(aggregate.prefetchOnlyGapSites, 'additional site') + ' with a failed prefetch'
     + publicBreakdown(aggregate.gapSites, publicAggregate.gapSites);
   const withheldSites = withheld(aggregate.sites, publicAggregate.sites);
   const focusedPairs = aggregate.inconclusiveWithChromeReusePairs;
@@ -908,17 +908,52 @@ import {hostKey, unmatchedReason, diagnosedFailure, diagnosedPrefetchCause, isGa
     downloadCsv('speculation-prefetch-sites.csv', header, data);
   });
 
-  for (const target of gaps.filter((row, i, all) => all.findIndex(other => siteKey(other.site) === siteKey(row.site)) === i)) {
-    const site = sites.get(siteKey(target.site));
-    const item = el('li');
-    if (!site) continue;
-    const cause = rowCause(target);
-    item.append(inspectLink(site), ' · ', el('span', displayVerdict(target), 'verdict fail'), cause ? ' · ' + cause : '');
-    const bug = bugLink(cause);
-    if (bug) item.append(' · ', bug);
-    byId('finding-sites').append(item);
+  const gapSites = new Map();
+  for (const target of gaps) {
+    const key = siteKey(target.site);
+    if (!gapSites.has(key)) gapSites.set(key, []);
+    gapSites.get(key).push(target);
   }
-  byId('finding-sites').hidden = !byId('finding-sites').children.length;
+  const gapRows = [];
+  for (const [key, rows] of gapSites) {
+    const site = sites.get(key);
+    if (!site) continue;
+    const row = el('tr');
+    const name = el('th');
+    name.scope = 'row';
+    name.append(inspectLink(site));
+    const verdict = displayVerdict(rows[0]);
+    const causes = [...new Set(rows.map(rowCause).filter(Boolean))];
+    const bugs = el('td');
+    for (const cause of causes) {
+      const link = bugLink(cause);
+      if (link) bugs.append(link);
+    }
+    if (!bugs.childElementCount) bugs.textContent = '—';
+    row.append(name, el('td', verdict, 'verdict fail'), el('td', uniqueText(causes)), bugs);
+    gapRows.push({row, verdict, name:site.label, tracked:bugs.childElementCount > 0,
+      search:[site.label, verdict, ...causes, bugs.textContent].join(' ').toLowerCase()});
+  }
+  gapRows.sort((a,b) => Number(b.tracked) - Number(a.tracked) || a.name.localeCompare(b.name));
+  const gapVerdict = byId('gap-verdict');
+  const gapSearch = byId('gap-search');
+  const labels = new Set(gapRows.map(item => item.verdict));
+  for (const label of labels) gapVerdict.append(outcomeOption(label, label));
+  gapVerdict.hidden = labels.size < 2;
+  byId('gap-list').hidden = !gapRows.length;
+  byId('gap-list-title').textContent = (activation ? 'Firefox gaps by site' : 'Response failures by site') + ' · ' + quantity(gapRows.length, 'public site');
+  function filterGaps() {
+    const query = gapSearch.value.trim().toLowerCase();
+    const matches = gapRows.filter(item => (!gapVerdict.value || item.verdict === gapVerdict.value) && item.search.includes(query));
+    byId('finding-sites').replaceChildren(...matches.map(item => item.row));
+    byId('gap-count').textContent = number(matches.length) + ' of ' + quantity(gapRows.length, 'site');
+    byId('gap-empty').hidden = matches.length > 0;
+    byId('gap-list').querySelector('.comparison-scroll').scrollTop = 0;
+  }
+  gapSearch.addEventListener('input', filterGaps);
+  gapVerdict.addEventListener('change', filterGaps);
+  filterGaps();
+
   for (const tracked of report.trackedSites) {
     const matches = [...sites.values()].filter(site =>
       site.pages.some(page => tracked.hosts.includes(new URL(page.url).hostname)));

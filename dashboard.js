@@ -326,25 +326,54 @@ import {prerenderGroup, hostKey, unmatchedReason, diagnosedFailure, diagnosedPre
   byId('cause-note').textContent = activation
     ? 'Firefox gaps count reuse gaps and diagnosed prefetch failures on Chrome-ready targets.'
     : 'The baseline records response failures on Chrome-ready targets.';
-  byId('history-note').textContent = index.runs.some(run => run.comparison)
-    ? 'Each older build is compared with the latest on repeated pairs with comparable reuse or prefetch evidence.'
-    : 'A like-for-like trend needs the same measured targets on two Nightly builds.';
-  for (const run of [...index.runs].sort((a,b)=>(b.firefoxId??'').localeCompare(a.firefoxId??''))) {
-    const item = el('li');
+  const historyList = byId('history-list');
+  const historyToggle = byId('history-toggle');
+  const recentLimit = 3;
+  const historyDate = new Intl.DateTimeFormat('en-US', {
+    timeZone:'UTC', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23',
+  });
+  const runs = [...index.runs].sort((a,b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+  for (const run of runs) {
+    const item = el('details');
+    const summary = el('summary', null, 'history-grid');
+    const measured = run.methodology === 'activation';
+    const date = el('time', historyDate.format(new Date(run.startedAt)));
+    date.dateTime = run.startedAt;
+    date.title = run.label;
+    summary.append(date);
+    for (const [label,value] of [['Chrome reuse',run.chromeUsedSites],['Firefox reuse',run.firefoxUsedSites],['Firefox gaps',run.gapSites]]) {
+      const cell = el('span', measured && value != null ? number(value) : '—');
+      cell.prepend(el('span', label+' · ', 'sr-only'));
+      summary.append(cell);
+    }
+    if (run.id === selected.id) summary.setAttribute('aria-current','true');
     const link = el('a', run.label);
     link.href = '?run=' + encodeURIComponent(run.id) + '#coverage';
-    item.append(link, el('p', 'Nightly ' + (run.firefoxId ?? run.firefox) + (run.methodology === 'activation'
-      ? ' · Chrome reuse ' + quantity(run.chromeUsedSites, 'site') + ' · Firefox reuse ' + quantity(run.firefoxUsedSites, 'site')
-        + ' · ' + quantity(run.gapSites, 'gap site') + ' (' + number(run.reuseGapSites) + ' not reused · '
-        + number(run.prefetchOnlyGapSites) + ' prefetch failed)'
-      : ' · reuse unmeasured'), 'muted'));
+    const detail = el('div', null, 'history-detail');
+    detail.append(link, el('p', 'Nightly ' + (run.firefoxId ?? run.firefox) + ' · Chrome ' + run.chrome, 'muted'),
+      el('p', measured ? number(run.reuseGapSites) + ' not reused · ' + number(run.prefetchOnlyGapSites) + ' prefetch failed'
+        : 'Reuse unmeasured in this baseline.'));
     if (run.comparison) {
       const {earlierGaps, latestGaps, pairs} = run.comparison;
-      item.append(el('p', number(earlierGaps) + ' → ' + quantity(latestGaps, 'Firefox gap') + ' on '
-        + quantity(pairs, 'repeated target pair') + ' · older → latest build'));
+      detail.append(el('p', number(earlierGaps) + ' → ' + quantity(latestGaps, 'Firefox gap') + ' on '
+        + quantity(pairs, 'repeated target pair') + ' · this build → latest build'));
     }
-    byId('history-list').append(item);
+    item.append(summary, detail);
+    historyList.append(item);
   }
+  function showHistory(expanded) {
+    historyList.classList.toggle('expanded', expanded);
+    historyList.scrollTop = 0;
+    [...historyList.children].forEach((item,i) => {
+      item.hidden = !expanded && i >= recentLimit;
+      if (item.hidden) item.open = false;
+    });
+    historyToggle.setAttribute('aria-expanded', String(expanded));
+    historyToggle.textContent = expanded ? 'Show recent runs' : 'Show all ' + quantity(runs.length, 'run');
+  }
+  historyToggle.hidden = runs.length <= recentLimit;
+  historyToggle.addEventListener('click', () => showHistory(!historyList.classList.contains('expanded')));
+  showHistory(false);
 
   const svg = (tag, attributes) => {
     const node = document.createElementNS('http://www.w3.org/2000/svg', tag);

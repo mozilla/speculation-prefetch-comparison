@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Live-site measurements of Speculation Rules prefetch in Chrome and Firefox Nightly.">
   <title>Speculation Rules Prefetch Comparison</title>
-  <link rel="stylesheet" href="styles.css?v=rule-groups">
-  <script type="module" src="dashboard.js?v=rule-groups"></script>
+  <link rel="stylesheet" href="styles.css?v=short-history">
+  <script type="module" src="dashboard.js?v=short-history"></script>
 </head>
 <body>
   <header class="topbar">
@@ -128,8 +128,12 @@
             </section>
             <section class="scope-card" aria-labelledby="history-title">
               <h3 id="history-title">Nightly build history</h3>
-              <p id="history-note" class="muted"></p>
-              <ul id="history-list" class="diagnostics-list"></ul>
+              <p id="history-note" class="muted">Sites with prefetch reuse and Firefox gaps. Expand a run for details.</p>
+              <div class="history-grid history-head" aria-hidden="true">
+                <span>Run (UTC)</span><span>Chrome</span><span>Firefox</span><span>Gaps</span>
+              </div>
+              <div id="history-list"></div>
+              <button type="button" id="history-toggle" aria-controls="history-list" aria-expanded="false" hidden></button>
             </section>
           </div>
         </section>

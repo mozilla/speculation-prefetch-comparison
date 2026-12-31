@@ -611,3 +611,19 @@ button.timing-toggle:not(:disabled):hover { box-shadow: none; }
 @media (max-width: 540px) {
   #prerender-groups :is(th,td) { padding: .35rem .2rem; font-size: .72rem; }
 }
+
+#coverage > .diagnostics-grid { align-items: start; }
+.history-grid { display: grid; grid-template-columns: minmax(7rem, 1.8fr) repeat(3, minmax(0, 1fr)); gap: .25rem; padding: .34rem .2rem; align-items: center; text-align: end; font-size: .77rem; font-variant-numeric: tabular-nums; }
+.history-grid > :first-child { text-align: start; }
+.history-head { margin-top: .3rem; color: var(--muted); font-size: .72rem; }
+#history-list { scrollbar-gutter: stable; }
+#history-list.expanded { max-height: min(42vh, 19rem); overflow-y: auto; }
+#history-list details { border-top: 1px solid var(--line); }
+#history-list summary::-webkit-details-marker { display: none; }
+#history-list summary:is(:hover,[aria-current]) { background: var(--inset); }
+#history-list summary[aria-current] { font-weight: 650; }
+#history-list time { color: var(--link); }
+#history-list time::before { content: '▸'; display: inline-block; width: .85rem; }
+#history-list details[open] time::before { content: '▾'; }
+.history-detail { padding: .25rem .4rem .55rem 1.05rem; font-size: .76rem; overflow-wrap: anywhere; }
+#history-toggle { margin-top: .4rem; font-size: .75rem; padding: .24rem .65rem; }
